@@ -25,6 +25,7 @@ import {
   installHooksInWorkspace,
   uninstallHooks,
   uninstallHooksInWorkspace,
+  wrapperScript,
 } from "./install.js";
 import { assertTempHome } from "./testkit.js";
 
@@ -92,6 +93,15 @@ function blank(dir: string): void {
   for (const f of readdirSync(dir)) writeFileSync(join(dir, f), "#!/bin/sh\nexit 0\n");
 }
 
+/** A newer version's first command: the store is stale, so it is removed and the kept rows wait in the carry file. */
+function rebuild(): void {
+  const store = openStore(paths().dbPath);
+  store.setMeta("schema_version", String(SCHEMA_VERSION - 1));
+  store.close();
+  expect(resetStaleStore(paths()).reset).toBe(true);
+  expect(existsSync(paths().dbPath)).toBe(false);
+}
+
 async function run(register: (p: Command) => void, ...args: string[]): Promise<void> {
   vi.spyOn(process, "cwd").mockReturnValue(repo);
   const program = new Command();
@@ -110,6 +120,58 @@ describe("the saved core.hooksPath (#690)", () => {
     expect(install().warnings).toEqual([]);
     expect(uninstallHooks(paths()).warnings).toEqual([]);
     expect(local()).toBe(".husky");
+  });
+
+  // Both uninstall commands reset a stale store first and may be the first to open the new one.
+  it.each(["~/hooks", "in-repo absolute"])("is restored as saved right after a rebuild: %s", (kind) => {
+    const value = kind === "~/hooks" ? kind : join(repo, "hooks");
+    git(repo, "config", "core.hooksPath", value);
+    install();
+    rebuild();
+    expect(uninstallHooks(paths()).warnings).toEqual([]);
+    expect(local()).toBe(value);
+  });
+
+  it("is restored right after a rebuild with the wrapper scripts gone", () => {
+    git(repo, "config", "core.hooksPath", ".husky");
+    const wrappers = install().dir;
+    rebuild();
+    rmSync(wrappers, { recursive: true });
+    mkdirSync(wrappers);
+    uninstallHooks(paths());
+    expect(local()).toBe(".husky");
+  });
+
+  it("does not write an old global value into the local config right after a rebuild", () => {
+    writeFileSync(globalConfig, "[core]\n\thooksPath = old-hooks\n");
+    install();
+    writeFileSync(globalConfig, "[core]\n\thooksPath = new-hooks\n");
+    rebuild();
+    uninstallHooks(paths());
+    expect(local()).toBe("");
+    expect(git(repo, "config", "--get", "core.hooksPath")).toBe("new-hooks");
+  });
+
+  it("stays in place, with the scripts, when git config cannot be written", () => {
+    git(repo, "config", "core.hooksPath", ".husky");
+    const wrappers = install().dir;
+    const lock = join(repo, ".git/config.lock");
+    writeFileSync(lock, "");
+    expect(() => uninstallHooks(paths())).toThrow(/git config failed/);
+    expect(local()).toBe(wrappers);
+    expect(existsSync(join(wrappers, "pre-commit"))).toBe(true);
+    rmSync(lock);
+    uninstallHooks(paths());
+    expect(local()).toBe(".husky");
+  });
+
+  it("is not taken from scripts that chain to their own directory", () => {
+    git(repo, "config", "core.hooksPath", ".husky");
+    const wrappers = install().dir;
+    forget(paths().dbPath);
+    for (const f of readdirSync(wrappers)) writeFileSync(join(wrappers, f), wrapperScript(f, wrappers));
+    expect(() => install()).toThrow(/is unknown/);
+    expect(() => uninstallHooks(paths())).toThrow(/is unknown/);
   });
 
   it("is read back from the wrapper scripts by install, and recorded", () => {
@@ -184,7 +246,8 @@ describe("the saved core.hooksPath (#690)", () => {
       const grown = resolvePaths(web);
       expect(grown.workspace.repos).toHaveLength(2);
       forget(grown.dbPath);
-      installHooksInWorkspace(grown, opts);
+      const notes = installHooksInWorkspace(grown, opts).flatMap((r) => r.warnings);
+      expect(notes).toEqual([expect.stringContaining("took .husky from the installed hook scripts")]);
       uninstallHooksInWorkspace(grown);
       expect(local(web)).toBe(".husky");
     } finally {
@@ -201,7 +264,7 @@ describe("the saved core.hooksPath (#690)", () => {
       const results = installHooksInWorkspace(ws, { cliPath: join(tmp, "cli.js") });
       forget(ws.dbPath);
       blank(results[0]?.dir ?? "");
-      expect(() => uninstallHooksInWorkspace(ws)).toThrow(/is unknown/);
+      expect(() => uninstallHooksInWorkspace(ws)).toThrow(/took \.husky from .*[\s\S]*is unknown/);
       expect([local(web), local(api)].filter((v) => v === ".husky")).toHaveLength(1);
     } finally {
       await mr.cleanup();

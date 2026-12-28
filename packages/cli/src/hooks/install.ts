@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { type CodePlumbPaths, ensureDataDir, openStore, pathsForRepo } from "@codeplumb/core";
+import { type CodePlumbPaths, ensureDataDir, hasCarry, openStore, pathsForRepo } from "@codeplumb/core";
 
 /** The five hooks CodePlumb installs (spec section 12). */
 export const CODEPLUMB_HOOKS = [
@@ -189,7 +189,8 @@ interface Previous {
  */
 function fromWrappers(root: string, wrapperDir: string, home: string): Previous | undefined {
   const dir = chainedDir(wrapperDir);
-  if (dir === undefined) return undefined;
+  // A script that chains to its own directory would run itself.
+  if (dir === undefined || path.resolve(dir) === path.resolve(wrapperDir)) return undefined;
   const outer = git(root, ["config", "--show-scope", "--get-all", "core.hooksPath"])
     .out.split("\n")
     .map((line) => line.split("\t"))
@@ -216,16 +217,21 @@ function unknownPrevious(root: string, wrapperDir: string): string {
 /**
  * The wrapper dir a workspace of one repo used (`<dataDir>/hooks`), when the workspace has grown to several repos
  * since: it is this tool's own earlier install of the repo, not a user's `core.hooksPath`. Moves its saved previous
- * value to the per-repo meta keys and removes its scripts, so the install goes on as a re-install.
+ * value to the per-repo meta keys, so the install goes on as a re-install. Returns the note on where that value came
+ * from, and `removeScripts`, which the caller runs once `core.hooksPath` no longer points at them.
  */
-function adoptSingleRepoInstall(paths: CodePlumbPaths, home: string): void {
-  if (paths.workspace.repos.length < 2) return;
+function adoptSingleRepoInstall(
+  paths: CodePlumbPaths,
+  home: string,
+): { note?: string; removeScripts: () => void } {
+  let note: string | undefined;
   const legacy = path.join(paths.dataDir, "hooks");
   withStore(paths, (s) => {
     // The scripts are removed below, so a value only they hold has to be recorded first.
     if (s.getMeta(META_PREV) === undefined && s.getMeta(metaPrev(paths)) === undefined) {
       const found = fromWrappers(paths.root, legacy, home);
       if (found === undefined) throw new Error(unknownPrevious(paths.root, legacy));
+      note = found.note;
       s.setMeta(metaPrev(paths), found.value);
       s.setMeta(metaPrevScope(paths), found.scope);
     }
@@ -236,19 +242,25 @@ function adoptSingleRepoInstall(paths: CodePlumbPaths, home: string): void {
       s.db.prepare("DELETE FROM meta WHERE key = ?").run(key);
     }
   });
-  try {
-    for (const f of fs.readdirSync(legacy)) {
-      const full = path.join(legacy, f);
-      if (fs.statSync(full).isFile()) fs.rmSync(full);
+  const removeScripts = (): void => {
+    try {
+      for (const f of fs.readdirSync(legacy)) {
+        const full = path.join(legacy, f);
+        if (fs.statSync(full).isFile()) fs.rmSync(full);
+      }
+    } catch {
+      // nothing to remove
     }
-  } catch {
-    // nothing to remove
-  }
+  };
+  return { note, removeScripts };
 }
 
 function isSingleRepoWrapper(paths: CodePlumbPaths, abs: string | undefined): boolean {
   return paths.workspace.repos.length > 1 && abs === path.join(paths.dataDir, "hooks");
 }
+
+/** Whether there are saved values to read: the store, or the rows a rebuild set aside for the next one. */
+const hasStore = (paths: CodePlumbPaths): boolean => fs.existsSync(paths.dbPath) || hasCarry(paths.dbPath);
 
 function withStore<T>(paths: CodePlumbPaths, fn: (db: ReturnType<typeof openStore>) => T): T {
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
@@ -302,8 +314,11 @@ export function installHooks(
   }
 
   // core.hooksPath is set: husky, lefthook with a custom dir, or our own wrapper dir from a prior install.
-  if (isSingleRepoWrapper(paths, currentAbs)) adoptSingleRepoInstall(paths, home);
-  else if (currentAbs !== wrapperDir) {
+  let adopted: ReturnType<typeof adoptSingleRepoInstall> | undefined;
+  if (isSingleRepoWrapper(paths, currentAbs)) {
+    adopted = adoptSingleRepoInstall(paths, home);
+    if (adopted.note) warnings.push(adopted.note);
+  } else if (currentAbs !== wrapperDir) {
     const scope = localHooksPath(root) === undefined ? "other" : "local";
     withStore(paths, (s) => {
       s.setMeta(metaPrev(paths), current);
@@ -341,6 +356,7 @@ export function installHooks(
   }
   const set = spawnSync("git", ["config", "--local", "core.hooksPath", wrapperDir], { cwd: root });
   if (set.status !== 0) throw new Error("git config core.hooksPath failed");
+  adopted?.removeScripts();
   return { mode: "hooks-path", dir: wrapperDir, chained, warnings };
 }
 
@@ -366,7 +382,9 @@ export function uninstallHooksInWorkspace(
       failures.push(err instanceof Error ? err.message : String(err));
     }
   }
-  if (failures.length > 0) throw new Error(failures.join("\ncodeplumb: "));
+  // The notes of the repos that were restored still have to reach the user.
+  if (failures.length > 0)
+    throw new Error([...results.flatMap((r) => r.warnings), ...failures].join("\ncodeplumb: "));
   return results;
 }
 
@@ -384,11 +402,12 @@ export function uninstallHooks(paths: CodePlumbPaths, env: NodeJS.ProcessEnv = p
   const local = localHooksPath(root);
 
   const localAbs = local === undefined ? undefined : path.resolve(root, local);
-  if (isSingleRepoWrapper(paths, localAbs)) adoptSingleRepoInstall(paths, home);
+  const adopted = isSingleRepoWrapper(paths, localAbs) ? adoptSingleRepoInstall(paths, home) : undefined;
+  if (adopted?.note) warnings.push(adopted.note);
   if (local !== undefined && (localAbs === wrapperDir || isSingleRepoWrapper(paths, localAbs))) {
     let prev: string | undefined;
     let scope: string | undefined;
-    if (fs.existsSync(paths.dbPath)) {
+    if (hasStore(paths)) {
       withStore(paths, (s) => {
         prev = s.getMeta(metaPrev(paths));
         scope = s.getMeta(metaPrevScope(paths));
@@ -400,14 +419,21 @@ export function uninstallHooks(paths: CodePlumbPaths, env: NodeJS.ProcessEnv = p
       ({ value: prev, scope } = found);
       if (found.note) warnings.push(found.note);
     }
-    if (scope === "local") {
-      git(root, ["config", "--local", "core.hooksPath", prev]);
-      restored.push("core.hooksPath");
-    } else {
-      git(root, ["config", "--local", "--unset", "core.hooksPath"]);
-      removed.push("core.hooksPath");
-    }
-    if (fs.existsSync(paths.dbPath)) {
+    const restore = scope === "local";
+    const set = git(
+      root,
+      restore
+        ? ["config", "--local", "core.hooksPath", prev]
+        : ["config", "--local", "--unset", "core.hooksPath"],
+    );
+    // Before anything is deleted: the setting still points at the scripts.
+    if (!set.ok)
+      throw new Error(
+        `could not change core.hooksPath of ${root}: git config failed (is a .git/config.lock left over?). Nothing was removed.`,
+      );
+    (restore ? restored : removed).push("core.hooksPath");
+    adopted?.removeScripts();
+    if (hasStore(paths)) {
       withStore(paths, (s) => {
         s.db.prepare("DELETE FROM meta WHERE key IN (?, ?)").run(metaPrev(paths), metaPrevScope(paths));
       });
