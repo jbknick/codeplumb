@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { handleMockApi } from "../../mock/fixture.ts";
 import type { DupCluster, DupMember } from "../api.ts";
 import "../canvases.ts";
 import { installMockFetch, renderApp } from "../testUtils.tsx";
+import { CopyPath } from "./DuplicatesCanvas.tsx";
 import {
   alignLines,
   copiesLine,
@@ -246,5 +247,48 @@ describe("duplicates view", () => {
     expect(JSON.parse(new URL(last, "http://x").searchParams.get("filters") ?? "{}")).toEqual({
       tiers: "exact|code_vector|semantic",
     });
+  });
+});
+
+describe("CopyPath", () => {
+  /** A clicked copy button under fake timers, with the clipboard write still pending. */
+  function click() {
+    vi.useFakeTimers();
+    let done = () => {};
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: () =>
+          new Promise<void>((resolve) => {
+            done = resolve;
+          }),
+      },
+    });
+    const view = render(<CopyPath member={member({})} />);
+    fireEvent.click(screen.getByTitle("Copy path and line"));
+    return { ...view, written: () => act(async () => done()) };
+  }
+
+  it("leaves no timer behind when it is unmounted", async () => {
+    try {
+      const { written, unmount } = click();
+      await written();
+      expect(screen.getByRole("status").textContent).toBe("Copied");
+      unmount();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("starts no timer when the clipboard answers after it is unmounted", async () => {
+    try {
+      const { written, unmount } = click();
+      unmount();
+      await written();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -197,8 +197,18 @@ function ClusterList({
 
 // ---- the selected group ----------------------------------------------------------------------------------------
 
-function CopyPath({ member }: { member: DupMember }) {
+export function CopyPath({ member }: { member: DupMember }) {
   const [copied, setCopied] = useState(false);
+  // The clipboard answers later and "Copied" resets later still; neither may touch a button that is gone.
+  const mounted = useRef(true);
+  const resetTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      clearTimeout(resetTimer.current);
+    };
+  }, []);
   const text = `${member.repo === undefined ? "" : `${member.repo}:`}${member.path}:${member.line}`;
   return (
     <button
@@ -208,10 +218,12 @@ function CopyPath({ member }: { member: DupMember }) {
       onClick={async () => {
         try {
           await navigator.clipboard.writeText(text);
+          if (!mounted.current) return;
           setCopied(true);
-          setTimeout(() => setCopied(false), 1500);
+          clearTimeout(resetTimer.current);
+          resetTimer.current = setTimeout(() => setCopied(false), 1500);
         } catch {
-          setCopied(false);
+          if (mounted.current) setCopied(false);
         }
       }}
     >
