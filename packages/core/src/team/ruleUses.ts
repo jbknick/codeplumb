@@ -13,6 +13,8 @@ export interface RuleUseDrops {
   bad_id: number;
   /** The rule's pattern ran out of time, so its numbers mean nothing. */
   timed_out: number;
+  /** The rule's pattern could not run (unusable, or no grammar). Absent when there is none. */
+  not_run?: number;
   /** Rules beyond the first `LIMITS.rule_uses` by id. */
   over_limit: number;
 }
@@ -39,6 +41,10 @@ export function buildRuleUseRecords(
     seen.add(u.rule);
     if (u.timedOut) {
       drops.timed_out += 1;
+      continue;
+    }
+    if (u.skipped !== undefined) {
+      drops.not_run = (drops.not_run ?? 0) + 1;
       continue;
     }
     fit.push({ rule: u.rule, uses: u.uses, files: u.files });

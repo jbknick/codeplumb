@@ -17,6 +17,7 @@ export const BACKTEST_RUN_BUDGET_PER_COMMIT_MS = 50;
 /** The most regex time one backtest may use. */
 export const BACKTEST_RUN_BUDGET_MAX_MS = 60_000;
 const BACKTEST_JOB_BUDGET_MS = 2000;
+const BACKTEST_STARTUP_MS = 10_000;
 
 /** Regex time for a backtest over `commits` commits: 5 s plus 50 ms a commit, at most 60 s. */
 export function backtestRunBudgetMs(commits: number): number {
@@ -100,7 +101,7 @@ export function backtestForbid(
     shas: new Set<string>(),
     notCovered: new Set<string>(),
   }));
-  const runner = new ForbidRunner(onLog, BACKTEST_JOB_BUDGET_MS, backtestRunBudgetMs(n));
+  const runner = new ForbidRunner(onLog, BACKTEST_JOB_BUDGET_MS, backtestRunBudgetMs(n), BACKTEST_STARTUP_MS);
   try {
     const config = loadConfig(resolvePaths(root));
     const list = firstParentCommits(root, n);

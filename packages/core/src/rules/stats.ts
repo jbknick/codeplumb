@@ -54,6 +54,7 @@ export function ruleStats(entries: readonly CatchEntry[], ids: readonly string[]
 /** Regex time for the count of existing uses: per rule and file, and for the whole run. */
 const USES_JOB_BUDGET_MS = 2000;
 const USES_RUN_BUDGET_MS = 60_000;
+const USES_STARTUP_MS = 10_000;
 
 /**
  * The text of every file in the work tree that a forbid rule covers: the files git knows that are indexable and not
@@ -90,7 +91,7 @@ export function existingUses(
   config?: CodePlumbConfig,
 ): ForbidUses[] {
   if (rules.length === 0) return [];
-  const runner = new ForbidRunner(undefined, USES_JOB_BUDGET_MS, USES_RUN_BUDGET_MS);
+  const runner = new ForbidRunner(undefined, USES_JOB_BUDGET_MS, USES_RUN_BUDGET_MS, USES_STARTUP_MS);
   try {
     return forbidUses(runner, rules, coveredFiles(root, rules, config ?? loadConfig(resolvePaths(root))));
   } catch {

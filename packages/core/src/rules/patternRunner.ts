@@ -1,7 +1,7 @@
 import { createRequire } from "node:module";
 import { MessageChannel, type MessagePort, receiveMessageOnPort, Worker } from "node:worker_threads";
 import { PACKS } from "../lang/packs/index.js";
-import type { RegexRunner } from "../recipe/helpers/bounded-regex.js";
+import { REGEX_JOB_BUDGET_MS, REGEX_RUN_BUDGET_MS } from "../recipe/helpers/bounded-regex.js";
 import type { PatternLang } from "./schema.js";
 
 /**
@@ -11,8 +11,11 @@ import type { PatternLang } from "./schema.js";
  * process does not exit while one of its threads is in it; a child process can be killed, so a job over budget ends.
  */
 
-/** The longest the worker and its child may take to start; not counted in the run budget. */
-const STARTUP_MS = 3000;
+/**
+ * The time all starts of the worker and its child may take together in one run (a job over budget costs a new start).
+ * It is not counted in the run budget. A caller that is not a hook gives more.
+ */
+export const PATTERN_STARTUP_MS = 500;
 const MAX_MATCHES = 10_000;
 
 /** A built-in grammar of `@ast-grep/napi`, or the name a language pack registers. */
@@ -55,8 +58,29 @@ function resolveModules(): PatternModules | undefined {
   return { napi, grammars };
 }
 
-// Both sources are plain CommonJS run from a string, so nothing has to be shipped as a file next to the bundle.
-const CHILD_SOURCE = `
+// The sources are plain CommonJS run from strings, so nothing has to be shipped as a file next to the bundle.
+
+// A thread of the child: a native match blocks the main thread, so only another one can end the process when the
+// parent is gone. It compares with the pid it was given, so a parent that died before it started is seen too. On
+// Windows \`ppid\` does not change when the parent dies; the signal 0 probe answers there.
+const WATCHDOG_SOURCE = `
+const { workerData: parent } = require("node:worker_threads");
+const check = () => {
+  let alive = process.platform === "win32" || process.ppid === parent;
+  if (alive) {
+    try { process.kill(parent, 0); } catch (e) { alive = e.code === "EPERM"; }
+  }
+  if (!alive) process.kill(process.pid, "SIGKILL");
+};
+check();
+setInterval(check, 100);
+`;
+
+/** Run with `node -e`; the arguments are the `PatternModules` as JSON and the parent's process id. */
+export const PATTERN_CHILD_SOURCE = `
+const { Worker } = require("node:worker_threads");
+const watchdog = new Worker(${JSON.stringify(WATCHDOG_SOURCE)}, { eval: true, workerData: Number(process.argv[2]) });
+watchdog.unref();
 const modules = JSON.parse(process.argv[1]);
 const napi = require(modules.napi);
 const registered = {};
@@ -84,7 +108,7 @@ process.on("message", (job) => {
   }
   process.send(res);
 });
-process.send({ ready: true });
+watchdog.once("online", () => process.send({ ready: true }));
 `;
 
 const WORKER_SOURCE = `
@@ -95,14 +119,17 @@ const state = new Int32Array(workerData.sab);
 const port = workerData.port;
 const signal = () => { Atomics.store(state, 0, 1); Atomics.notify(state, 0); };
 let ready = false;
+// The pid of a child that is gone is cleared first: another process may get it.
 const gone = () => {
+  Atomics.store(state, 1, 0);
   if (ready) port.postMessage({ ok: false, reason: "unavailable" });
   ready = false;
   signal();
 };
 const env = { ...process.env };
 delete env.NODE_OPTIONS;
-const child = spawn(process.execPath, ["-e", workerData.childSource, JSON.stringify(workerData.modules)], {
+const args = ["-e", workerData.childSource, JSON.stringify(workerData.modules), String(process.pid)];
+const child = spawn(process.execPath, args, {
   stdio: ["ignore", "ignore", "ignore", "ipc"],
   cwd: path.dirname(workerData.modules.napi),
   env,
@@ -123,31 +150,46 @@ export type PatternResult =
   | { ok: false; reason: "timeout" | "invalid" | "unavailable" };
 
 /**
- * Runs ast-grep rules under the job budget and the run budget of `clock`, the run's `RegexRunner`, so regex and
- * pattern rules spend the same time. Call `close` when the run is over.
+ * Runs ast-grep rules under a job budget, a run budget and a startup allowance. The budgets have the sizes of the
+ * regex ones but are its own, so pattern rules cannot use up the time of regex rules. Call `close` when the run is over.
  */
 export class PatternRunner {
   private worker: Worker | null = null;
   private state: Int32Array | null = null;
   private port: MessagePort | null = null;
   private failed = false;
+  private spentMs = 0;
 
   constructor(
-    private readonly clock: RegexRunner,
+    private readonly jobBudgetMs: number = REGEX_JOB_BUDGET_MS,
+    private readonly runBudgetMs: number = REGEX_RUN_BUDGET_MS,
+    private startupMs: number = PATTERN_STARTUP_MS,
     private readonly modules: PatternModules | undefined = resolveModules(),
   ) {}
 
-  private start(): boolean {
-    if (this.worker) return true;
-    if (this.failed || this.modules === undefined) return false;
+  /** What is left of the startup allowance. */
+  get startupLeftMs(): number {
+    return this.startupMs;
+  }
+
+  /** The child's process id; 0 when there is none. */
+  get childPid(): number {
+    return this.state ? Atomics.load(this.state, 1) : 0;
+  }
+
+  private start(): "ok" | "timeout" | "unavailable" {
+    if (this.worker) return "ok";
+    if (this.failed || this.modules === undefined) return "unavailable";
+    if (this.startupMs <= 0) return "timeout";
     try {
+      const t0 = performance.now();
       // [0]: set when the worker has posted something; [1]: the child's process id.
       const sab = new SharedArrayBuffer(8);
       const state = new Int32Array(sab);
       const { port1, port2 } = new MessageChannel();
       const worker = new Worker(WORKER_SOURCE, {
         eval: true,
-        workerData: { sab, port: port2, childSource: CHILD_SOURCE, modules: this.modules },
+        workerData: { sab, port: port2, childSource: PATTERN_CHILD_SOURCE, modules: this.modules },
         transferList: [port2],
       });
       worker.unref();
@@ -155,40 +197,50 @@ export class PatternRunner {
       this.worker = worker;
       this.state = state;
       this.port = port1;
-      Atomics.wait(state, 0, 0, STARTUP_MS);
+      Atomics.wait(state, 0, 0, this.startupMs);
+      const answered = Atomics.load(state, 0) === 1;
+      this.startupMs -= performance.now() - t0;
+      if (!answered) {
+        this.startupMs = 0;
+        this.close();
+        return "timeout";
+      }
       const hello = receiveMessageOnPort(port1)?.message as { ready?: boolean } | undefined;
-      if (hello?.ready === true) return true;
+      if (hello?.ready === true) return "ok";
     } catch {
       // unavailable
     }
     this.failed = true;
     this.close();
-    return false;
+    return "unavailable";
   }
 
   /** The start offsets (UTF-16) of the rule's matches in `text`. */
   run(rule: Record<string, unknown>, grammar: PatternGrammar, text: string): PatternResult {
-    if (this.clock.leftMs <= 0) return { ok: false, reason: "timeout" };
-    if (!this.start() || !this.state || !this.port || !this.worker) {
-      return { ok: false, reason: "unavailable" };
-    }
-    const budget = Math.min(this.clock.jobBudgetMs, this.clock.leftMs);
+    const left = this.runBudgetMs - this.spentMs;
+    if (left <= 0) return { ok: false, reason: "timeout" };
+    // A child that died between jobs: start another one, within the allowance.
+    if (this.worker && this.childPid === 0) this.close();
+    const started = this.start();
+    if (started !== "ok") return { ok: false, reason: started };
+    if (!this.state || !this.port) return { ok: false, reason: "unavailable" };
     Atomics.store(this.state, 0, 0);
     this.port.postMessage({ rule, grammar, text, max: MAX_MATCHES });
     const t0 = performance.now();
-    Atomics.wait(this.state, 0, 0, budget);
-    this.clock.charge(performance.now() - t0);
+    Atomics.wait(this.state, 0, 0, Math.min(this.jobBudgetMs, left));
+    this.spentMs += performance.now() - t0;
     if (Atomics.load(this.state, 0) !== 1) {
       this.close();
       return { ok: false, reason: "timeout" };
     }
     const msg = receiveMessageOnPort(this.port)?.message as PatternResult | undefined;
+    if (this.childPid === 0) this.close();
     return msg ?? { ok: false, reason: "unavailable" };
   }
 
   /** Kills the child and terminates the worker. */
   close(): void {
-    const pid = this.state ? Atomics.load(this.state, 1) : 0;
+    const pid = this.childPid;
     if (pid > 0) {
       try {
         process.kill(pid, "SIGKILL");

@@ -262,7 +262,12 @@ export function runRulesBacktest(o: BacktestOptions, cwd: string = process.cwd()
 
 /** The text of `codeplumb rules stats`. */
 /** A rule's row plus, for a forbid rule, how many uses it still has in the repository. */
-export type RuleStatsRow = RuleStats & { uses?: number | null; files?: number | null; timed_out?: boolean };
+export type RuleStatsRow = RuleStats & {
+  uses?: number | null;
+  files?: number | null;
+  timed_out?: boolean;
+  skipped?: ForbidUses["skipped"];
+};
 
 export function formatRuleStats(rows: readonly RuleStatsRow[]): string {
   if (rows.length === 0) return "No forbid rules and no catches logged yet.\n";
@@ -283,7 +288,7 @@ export function formatRuleStats(rows: readonly RuleStatsRow[]): string {
 
 /**
  * `codeplumb rules stats`: per rule, how often it fired, was fixed, left in place or disputed (local catch log), and
- * for each forbid rule the uses it still has in the work tree (`uses`, `files`; `timed_out` when its regex ran out of time).
+ * for each forbid rule the uses it still has in the work tree (`uses`, `files`; `timed_out` when it ran out of time, `skipped` when it could not run).
  */
 export function runRulesStats(o: { json?: boolean }, cwd: string = process.cwd()): number {
   const paths = resolvePaths(cwd);
@@ -294,6 +299,8 @@ export function runRulesStats(o: { json?: boolean }, cwd: string = process.cwd()
   const rows: RuleStatsRow[] = base.map((r) => {
     const u = counts.get(r.rule);
     if (u === undefined) return r;
+    if (u.skipped !== undefined)
+      return { ...r, uses: null, files: null, timed_out: false, skipped: u.skipped };
     return u.timedOut
       ? { ...r, uses: null, files: null, timed_out: true }
       : { ...r, uses: u.uses, files: u.files, timed_out: false };

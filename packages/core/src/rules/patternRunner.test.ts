@@ -1,15 +1,15 @@
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { RegexRunner } from "../recipe/helpers/bounded-regex.js";
 import { detectSuppressions } from "../suppress/detect.js";
+import { buildRuleUseRecords } from "../team/ruleUses.js";
 import { backtestForbid } from "./backtest.js";
 import { checkForbidExamples, ForbidRunner, forbidFindings, forbidUses } from "./forbid.js";
 import { loadRules, rulesPath, writeRules } from "./load.js";
-import { PatternRunner, patternGrammar } from "./patternRunner.js";
+import { PATTERN_CHILD_SOURCE, PatternRunner, patternGrammar } from "./patternRunner.js";
 import { type ForbidRule, type PatternLang, RulesSchema } from "./schema.js";
 
 const file = (forbid: object[], version = 2) => ({ version, forbid });
@@ -100,7 +100,7 @@ let runner: ForbidRunner;
 let logs: string[];
 beforeEach(() => {
   logs = [];
-  runner = new ForbidRunner((m) => void logs.push(m), 10_000, 60_000);
+  runner = new ForbidRunner((m) => void logs.push(m), 10_000, 60_000, 60_000);
 });
 afterEach(() => runner.close());
 
@@ -152,6 +152,12 @@ describe("pattern rules in each language", () => {
     expect(find(rule, "a.ts", "eval(x);\nother();\neval(x);\n", "eval(x);\n")).toEqual([3]);
   });
 
+  it("gives the right line after CJK text", () => {
+    const rule = parse(raw("ts", { pattern: "eval($A)" }, "eval(x)", "x"));
+    const text = `const s = "${"漢字".repeat(20)}";\nconst t = "漢字"; eval(x);\n`;
+    expect(find(rule, "a.ts", text)).toEqual([2]);
+  });
+
   it("counts nothing before a rename out of a file the rule does not parse", () => {
     const rule = parse(raw("ts", { pattern: "eval($A)" }, "eval(x)", "x"));
     const hits = forbidFindings(runner, [rule], "a.ts", "eval(x);\n", "eval(x);\n", "a.txt");
@@ -172,7 +178,7 @@ describe("a pattern that cannot run", () => {
   it("is dropped with one log line when it is over budget, and other rules still run", () => {
     const slow = parse(raw("ts", SLOW_RULE, "9", "x"));
     const fast = parse({ id: "fast", files: ["**"], regex: "const", message: "m" });
-    const bounded = new ForbidRunner((m) => void logs.push(m), 1000, 60_000);
+    const bounded = new ForbidRunner((m) => void logs.push(m), 1000, 60_000, 60_000);
     const t0 = performance.now();
     try {
       expect(forbidFindings(bounded, [slow], "a.ts", SLOW_TEXT, undefined)).toEqual([]);
@@ -190,7 +196,7 @@ describe("a pattern that cannot run", () => {
       { napi, grammars: {} },
       { napi: "/no/such/napi.js", grammars: {} },
     ]) {
-      const patterns = new PatternRunner(new RegexRunner(10_000, 60_000), modules);
+      const patterns = new PatternRunner(10_000, 60_000, 60_000, modules);
       try {
         expect(patterns.run({ pattern: "panic($A)" }, "go", "package a")).toEqual({
           ok: false,
@@ -208,6 +214,155 @@ describe("a pattern that cannot run", () => {
     expect(find(rule, "b.ts", "x\n")).toEqual([]);
     expect(logs).toEqual(["forbid rule no-ts skipped for this run (invalid)"]);
     expect(checkForbidExamples(rule)).toEqual({ failed: [], error: "invalid" });
+  });
+});
+
+const napiPath = createRequire(import.meta.url).resolve("@ast-grep/napi");
+const alive = (pid: number): boolean => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};
+const until = async (done: () => boolean): Promise<void> => {
+  while (!done()) await new Promise((r) => setTimeout(r, 20));
+};
+
+describe("time limits and the child process", () => {
+  let tmp: string;
+  beforeEach(() => {
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "codeplumb-pattern-child-"));
+  });
+  afterEach(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  /** A stand-in for `@ast-grep/napi`: `body` runs when it is loaded, with the real module as `napi`. */
+  const shim = (body: string): string => {
+    const file = path.join(tmp, "napi.cjs");
+    fs.writeFileSync(file, `const napi = require(${JSON.stringify(napiPath)});\n${body}\n`);
+    return file;
+  };
+
+  it("leaves regex rules their time when pattern rules have used theirs", () => {
+    const slow = parse(raw("ts", SLOW_RULE, "9", "x"));
+    const other = parse({ ...raw("ts", SLOW_RULE, "9", "x"), id: "slow-two" });
+    const regex = parse({ id: "re", files: ["**"], regex: "const", message: "m" });
+    const bounded = new ForbidRunner(undefined, 600, 1000, 60_000);
+    try {
+      forbidFindings(bounded, [slow, other], "a.ts", SLOW_TEXT, undefined);
+      expect(forbidFindings(bounded, [regex], "b.ts", "const a;\n", undefined)).toHaveLength(1);
+    } finally {
+      bounded.close();
+    }
+  });
+
+  it("drops the remaining pattern rules once the startup allowance is spent", () => {
+    // Loading never ends, so only the allowance can.
+    const napi = shim("Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);");
+    const patterns = new PatternRunner(10_000, 60_000, 200, { napi, grammars: {} });
+    try {
+      for (let i = 0; i < 2; i++)
+        expect(patterns.run({ pattern: "a" }, "TypeScript", "a")).toEqual({ ok: false, reason: "timeout" });
+      expect(patterns.startupLeftMs).toBe(0);
+    } finally {
+      patterns.close();
+    }
+    const none = new ForbidRunner((m) => void logs.push(m), 100, 400, 0);
+    const rules = ["one", "two"].map((id) => parse({ ...raw("ts", { pattern: "a" }, "a", "b"), id }));
+    expect(forbidFindings(none, rules, "a.ts", "a\n", undefined)).toEqual([]);
+    none.close();
+    expect(logs).toEqual([
+      "forbid rule one skipped for this run (timeout)",
+      "forbid rule two skipped for this run (timeout)",
+    ]);
+  });
+
+  it("counts every restart against the one startup allowance", () => {
+    const patterns = new PatternRunner(50, 60_000, 60_000);
+    try {
+      expect(patterns.run(SLOW_RULE, "TypeScript", SLOW_TEXT)).toEqual({ ok: false, reason: "timeout" });
+      const first = patterns.startupLeftMs;
+      expect(first).toBeLessThan(60_000);
+      expect(patterns.run(SLOW_RULE, "TypeScript", SLOW_TEXT)).toEqual({ ok: false, reason: "timeout" });
+      expect(patterns.startupLeftMs).toBeLessThan(first);
+    } finally {
+      patterns.close();
+    }
+  });
+
+  it("starts a new child after one died, in a job or between jobs", async () => {
+    const napi = shim(
+      `module.exports = { ...napi, parse: (l, t) => (t === "die" ? process.exit(1) : napi.parse(l, t)) };`,
+    );
+    const patterns = new PatternRunner(30_000, 90_000, 90_000, { napi, grammars: {} });
+    const run = (text: string) => patterns.run({ pattern: "a" }, "TypeScript", text);
+    try {
+      expect(run("die")).toEqual({ ok: false, reason: "unavailable" });
+      expect(patterns.childPid).toBe(0);
+      expect(run("a")).toEqual({ ok: true, matches: [0] });
+      const pid = patterns.childPid;
+      process.kill(pid, "SIGKILL");
+      await until(() => patterns.childPid !== pid);
+      expect(run("a")).toEqual({ ok: true, matches: [0] });
+      expect(patterns.childPid).not.toBe(pid);
+    } finally {
+      patterns.close();
+    }
+  });
+
+  it("ends a child stuck in a match when its parent is killed", async () => {
+    // A parent like the runner: it starts the child, sends it a job of many minutes, and says the child's pid.
+    const job = {
+      rule: SLOW_RULE,
+      grammar: "TypeScript",
+      text: `const x = [${"[1,[2,[3,[4,[5]]]]],".repeat(6000)}];\n`,
+      max: 10,
+    };
+    const script = path.join(tmp, "parent.cjs");
+    fs.writeFileSync(
+      script,
+      `const { spawn } = require("node:child_process");
+const modules = ${JSON.stringify(JSON.stringify({ napi: napiPath, grammars: {} }))};
+const child = spawn(process.execPath, ["-e", ${JSON.stringify(PATTERN_CHILD_SOURCE)}, modules, String(process.pid)],
+  { stdio: ["ignore", "ignore", "ignore", "ipc"] });
+child.on("message", () => child.send(${JSON.stringify(job)}, () => process.stdout.write(child.pid + "\\n")));
+`,
+    );
+    const parent = spawn(process.execPath, [script], { stdio: ["ignore", "pipe", "inherit"] });
+    const pid = await new Promise<number>((resolve) => parent.stdout.once("data", (d) => resolve(Number(d))));
+    try {
+      // Let the child read the job and enter the native call.
+      await new Promise((r) => setTimeout(r, 1000));
+      expect(alive(pid)).toBe(true);
+      parent.kill("SIGKILL");
+      const t0 = Date.now();
+      await until(() => !alive(pid) || Date.now() - t0 > 5000);
+      expect(alive(pid)).toBe(false);
+    } finally {
+      parent.kill("SIGKILL");
+      if (alive(pid)) process.kill(pid, "SIGKILL");
+    }
+  });
+
+  it("ends a child whose parent is already gone when it starts", async () => {
+    const gone = spawnSync(process.execPath, ["-e", ""]).pid;
+    // The timer keeps the child alive, so only the watchdog can end it.
+    const modules = JSON.stringify({ napi: shim("setInterval(() => {}, 1000);"), grammars: {} });
+    const child = spawn(process.execPath, ["-e", PATTERN_CHILD_SOURCE, modules, String(gone)], {
+      stdio: ["ignore", "ignore", "ignore", "ipc"],
+    });
+    const signal = await new Promise((resolve) => child.once("exit", (_code, sig) => resolve(sig)));
+    expect(signal).toBe("SIGKILL");
+  });
+
+  it("tells a rule that cannot run from one that timed out", () => {
+    const broken = parse({ ...raw("ts", { kind: "no_such_kind" }, "x", "y"), id: "broken" });
+    const rows = forbidUses(runner, [broken], [{ path: "a.ts", text: "x\n" }]);
+    expect(rows).toEqual([{ rule: "broken", uses: 0, files: 0, timedOut: false, skipped: "invalid" }]);
+    expect(buildRuleUseRecords(rows)).toEqual({
+      records: [],
+      drops: { bad_id: 0, timed_out: 0, not_run: 1, over_limit: 0 },
+    });
   });
 });
 

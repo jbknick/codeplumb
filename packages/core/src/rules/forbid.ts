@@ -44,6 +44,8 @@ export class ForbidRunner {
     private readonly onLog?: (message: string) => void,
     private readonly jobBudgetMs?: number,
     private readonly runBudgetMs?: number,
+    /** The startup allowance of `pattern` rules (`PATTERN_STARTUP_MS` when not given). */
+    private readonly patternStartupMs?: number,
   ) {}
 
   get(): RegexRunner {
@@ -51,9 +53,9 @@ export class ForbidRunner {
     return this.runner;
   }
 
-  /** The runner of `pattern` rules; it spends the run budget of the regex runner. */
+  /** The runner of `pattern` rules, with budgets of the same sizes as the regex runner's. */
   patterns(): PatternRunner {
-    this.patternRunner ??= new PatternRunner(this.get());
+    this.patternRunner ??= new PatternRunner(this.jobBudgetMs, this.runBudgetMs, this.patternStartupMs);
     return this.patternRunner;
   }
 
@@ -196,29 +198,33 @@ export interface ForbidUses {
   uses: number;
   /** Files with at least one match; 0 when `timedOut`. */
   files: number;
-  /** The rule's regex ran out of time: `uses` and `files` mean nothing. Other rules are unaffected. */
+  /** The rule ran out of time: `uses` and `files` mean nothing. Other rules are unaffected. */
   timedOut: boolean;
+  /** Set, with `timedOut` false, when the rule could not run at all: `uses` and `files` mean nothing either. */
+  skipped?: "invalid" | "unavailable";
 }
 
 /**
  * The uses each forbid rule still has in `files` (repo-relative posix paths with their text; the caller limits them to
  * indexable, non-excluded files). One pass: each file is looked at once for all rules, and only by the rules whose
  * `files` globs match it. Every form of rule goes through the same `occurrences` as the turn-end check. A rule
- * whose regex times out gets `timedOut: true` and no numbers, and is skipped for the rest of the run; the others go on.
+ * whose regex or pattern times out gets `timedOut: true` (one that cannot run, `skipped`) and no numbers, and is skipped for the rest of the run; the others go on.
  */
 export function forbidUses(
   runner: ForbidRunner,
   rules: readonly ForbidRule[],
   files: Iterable<{ path: string; text: string }>,
 ): ForbidUses[] {
-  const rows = rules.map((rule) => ({ rule: rule.id, uses: 0, files: 0, timedOut: false }));
+  const rows: ForbidUses[] = rules.map((rule) => ({ rule: rule.id, uses: 0, files: 0, timedOut: false }));
   for (const f of files) {
     rules.forEach((rule, i) => {
       const row = rows[i];
-      if (row === undefined || row.timedOut || !ruleAppliesTo(rule, f.path)) return;
+      if (row === undefined || row.timedOut || row.skipped || !ruleAppliesTo(rule, f.path)) return;
       const found = occurrences(runner, rule, f.text, f.path);
       if (found === undefined) {
-        row.timedOut = true;
+        const why = runner.dropReason(rule.id);
+        if (why === "invalid" || why === "unavailable") row.skipped = why;
+        else row.timedOut = true;
         row.uses = 0;
         row.files = 0;
         return;
@@ -305,6 +311,7 @@ export function rulesMatching(
 /** The longest one example may take; all examples of a rule together have the run budget. */
 const EXAMPLE_JOB_BUDGET_MS = 2000;
 const EXAMPLE_RUN_BUDGET_MS = 10_000;
+const EXAMPLE_STARTUP_MS = 10_000;
 
 export interface ForbidExampleResult {
   /** The `bad` examples that did not match and the `good` ones that did. */
@@ -318,7 +325,12 @@ export function checkForbidExamples(rule: ForbidRule): ForbidExampleResult {
   const out: ForbidExampleResult = { failed: [] };
   const pattern = rule.pattern;
   if (pattern === undefined) return out;
-  const runner = new ForbidRunner(undefined, EXAMPLE_JOB_BUDGET_MS, EXAMPLE_RUN_BUDGET_MS);
+  const runner = new ForbidRunner(
+    undefined,
+    EXAMPLE_JOB_BUDGET_MS,
+    EXAMPLE_RUN_BUDGET_MS,
+    EXAMPLE_STARTUP_MS,
+  );
   // A `ts` example may be JavaScript with JSX, which only the TSX grammar reads.
   const paths =
     pattern.lang === "ts"

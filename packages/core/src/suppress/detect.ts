@@ -415,7 +415,6 @@ export function reportableHits<T extends { soft?: true }>(hits: T[], path: strin
   return !quiet || isRulesJson(path) ? hits : hits.filter((h) => h.soft !== true);
 }
 
-/** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`, a numeric limit loosened. */
 /** JSON with object keys sorted, so two values that differ only in key order are equal. */
 function canonicalJson(value: unknown): string {
   return JSON.stringify(value, (_key, v) =>
@@ -423,6 +422,7 @@ function canonicalJson(value: unknown): string {
   );
 }
 
+/** `.codeplumb/rules.json`: a group removed, a check or group mode lowered from block, a `mayUse` entry added (or a boundary lifted), a check turned `off`, a numeric limit loosened. */
 function weakenedRules(baseText: string | undefined, headText: string): SuppressionHit[] {
   const b = parseJson(baseText);
   const h = parseJson(headText);

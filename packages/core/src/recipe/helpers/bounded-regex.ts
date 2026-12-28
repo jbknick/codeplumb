@@ -106,16 +106,6 @@ export class RegexRunner {
     readonly runBudgetMs: number = REGEX_RUN_BUDGET_MS,
   ) {}
 
-  /** What is left of the run budget. A `PatternRunner` shares it. */
-  get leftMs(): number {
-    return this.runBudgetMs - this.spentMs;
-  }
-
-  /** Counts time spent outside this runner against the run budget. */
-  charge(ms: number): void {
-    this.spentMs += ms;
-  }
-
   private start(): boolean {
     if (this.worker) return true;
     try {
