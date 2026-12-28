@@ -44,6 +44,8 @@ export interface LintOptions {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Epoch ms after which no linter is started, and at which a running one ends. */
+  deadline?: number;
 }
 
 /** One start of one linter. */

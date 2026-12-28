@@ -13,6 +13,8 @@ export interface ExecOptions {
   input?: string;
   timeoutMs?: number;
   maxBytes?: number;
+  /** Epoch ms after which nothing runs: a linter gets what is left of it, and none is started once it has passed. */
+  deadline?: number;
 }
 
 /**
@@ -37,7 +39,10 @@ export function lintEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
 }
 
 export function execLinter(file: string, args: readonly string[], options: ExecOptions): Promise<ExecResult> {
-  const timeoutMs = options.timeoutMs ?? LINT_TIMEOUT_MS;
+  const perStart = options.timeoutMs ?? LINT_TIMEOUT_MS;
+  const left = options.deadline === undefined ? perStart : options.deadline - Date.now();
+  if (left <= 0) return Promise.resolve({ failed: "not started: the time limit of this call was reached" });
+  const timeoutMs = Math.min(perStart, left);
   const maxBytes = options.maxBytes ?? LINT_MAX_OUTPUT_BYTES;
   return new Promise((resolve) => {
     // Its own process group, so the limits also end what the linter started.
@@ -64,12 +69,16 @@ export function execLinter(file: string, args: readonly string[], options: ExecO
     const killRunning = (): void => {
       if (child.exitCode === null && child.signalCode === null) kill();
     };
+    // Raises the signal again only when nothing else listens: a server that closes on it is left to do so.
     const interrupted = (signal: NodeJS.Signals): void => {
       killRunning();
-      process.kill(process.pid, signal);
+      if (process.listenerCount(signal) === 0) process.kill(process.pid, signal);
     };
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
-    for (const s of signals) process.once(s, interrupted);
+    // First in line, so that a listener of another is still counted when this one runs.
+    for (const s of signals) process.prependOnceListener(s, interrupted);
+    // `process.exit` ends this process only: the linter has a group of its own.
+    process.once("exit", killRunning);
     // A limit settles at once: a descendant in a session of its own survives the kill and may hold the pipes open.
     const stop = (why: string): void => {
       failed = why;
@@ -79,7 +88,7 @@ export function execLinter(file: string, args: readonly string[], options: ExecO
       child.stderr.destroy();
       done({ failed: why });
     };
-    const timer = setTimeout(() => stop(`timed out after ${timeoutMs / 1000} s`), timeoutMs);
+    const timer = setTimeout(() => stop(`timed out after ${Math.ceil(timeoutMs / 1000)} s`), timeoutMs);
     const collect = (into: Buffer[]) => (chunk: Buffer) => {
       bytes += chunk.length;
       if (bytes > maxBytes) stop("printed too much output");
@@ -90,6 +99,7 @@ export function execLinter(file: string, args: readonly string[], options: ExecO
     const done = (result: ExecResult): void => {
       clearTimeout(timer);
       for (const s of signals) process.removeListener(s, interrupted);
+      process.removeListener("exit", killRunning);
       resolve(result);
     };
     child.on("error", (e) => done({ failed: e.message }));

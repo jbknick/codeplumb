@@ -347,6 +347,56 @@ fs.writeFileSync(${JSON.stringify(pid)}, String(c.pid)); c.unref(); setTimeout((
     expect(fs.existsSync(mark)).toBe(false);
   });
 
+  it("kills the linter when the process exits", async () => {
+    fake("node_modules/.bin/eslint", "setTimeout(() => {}, 60000);");
+    const before = process.listeners("exit");
+    const running = lint(["src/a.ts"], [RULE], { timeoutMs: 8000 });
+    await vi.waitFor(() => expect(runs()).toHaveLength(1), { timeout: 5000 });
+    // What `process.exit` calls, without the listeners of others.
+    const added = process.listeners("exit").filter((l) => !before.includes(l));
+    expect(added).toHaveLength(1);
+    (added[0] as (code: number) => void)(0);
+    const run = await running;
+    expect(run.status === "ran" && run.problems[0]?.message).toBe("ended by SIGKILL");
+    expect(process.listeners("exit")).toEqual(before);
+  }, 30_000);
+
+  it("leaves a signal to another listener, and still ends the linter", async () => {
+    fake("node_modules/.bin/eslint", "setTimeout(() => {}, 60000);");
+    const kill = process.kill.bind(process);
+    // A signal to this process is recorded and not sent: a wrong one would end the test worker.
+    const spy = vi
+      .spyOn(process, "kill")
+      .mockImplementation((pid, signal) => (pid === process.pid ? true : kill(pid, signal)));
+    let closing = 0;
+    // What the MCP server does: close on the signal and exit by itself.
+    const server = (): void => void closing++;
+    process.once("SIGHUP", server);
+    try {
+      const running = lint(["src/a.ts"], [RULE], { timeoutMs: 8000 });
+      await vi.waitFor(() => expect(runs()).toHaveLength(1), { timeout: 5000 });
+      process.emit("SIGHUP", "SIGHUP");
+      const run = await running;
+      expect(run.status === "ran" && run.problems[0]?.message).toBe("ended by SIGKILL");
+      expect(closing).toBe(1);
+      expect(spy.mock.calls.filter(([target]) => target === process.pid)).toEqual([]);
+    } finally {
+      process.removeListener("SIGHUP", server);
+      spy.mockRestore();
+    }
+  }, 30_000);
+
+  it("gives a linter what is left of the deadline, and starts none after it", async () => {
+    fake("node_modules/.bin/eslint", "setTimeout(() => {}, 60000);");
+    const late = await lint(["src/a.ts"], [RULE], { deadline: Date.now() - 1 });
+    expect(late.status === "ran" && late.problems[0]?.message).toMatch(/time limit of this call/);
+    expect(runs()).toEqual([]);
+    const from = Date.now();
+    const cut = await lint(["src/a.ts"], [RULE], { deadline: Date.now() + 1500 });
+    expect(cut.status === "ran" && cut.problems[0]?.message).toMatch(/timed out/);
+    expect(Date.now() - from).toBeLessThan(8000);
+  }, 30_000);
+
   it("ends the linter on SIGHUP", async () => {
     fake("node_modules/.bin/eslint", "setTimeout(() => {}, 60000);");
     const kill = process.kill.bind(process);

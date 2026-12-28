@@ -1,8 +1,9 @@
 import { chmodSync, existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { grantLintConsent } from "@codeplumb/core";
+import { grantLintConsent, resolvePaths } from "@codeplumb/core";
 import { afterEach, describe, expect, it } from "vitest";
 import { type Connected, call, connect, indexAndSync, makeRepo, type Repo } from "./testkit.js";
+import { assessLintRules } from "./tools/rulesAuditLint.js";
 
 const repos: Repo[] = [];
 const conns: Connected[] = [];
@@ -336,6 +337,17 @@ describe("rules audit: lint proposals", () => {
     expect(applied.unverified_warning).toContain("does not prove");
   });
 
+  it("starts no linter once the time limit of a call has passed", async () => {
+    const { repo } = await lintSetup();
+    const ran = fakeLinter(repo, "eslint", eslintBody(2));
+    grantLintConsent(repo.dir, repo.env);
+    const paths = resolvePaths(repo.dir, repo.env);
+    const late = await assessLintRules(paths, repo.env, [LINT as never], true, true, 0);
+    expect(late.get("no-debug")).toMatchObject({ verify: "cannot_run" });
+    expect(late.get("no-debug")?.reason).toContain("time limit of this call");
+    expect(ran()).toEqual([]);
+  });
+
   it("rejects a tool the repository does not have, naming those it has", async () => {
     const { repo, submit, rules } = await lintSetup();
     fakeLinter(repo, "eslint", eslintBody(2));
@@ -368,6 +380,12 @@ describe("rules audit: lint proposals", () => {
       "pattern example fails: bad example 1 does not match the pattern",
     );
     expect(failing.written?.forbid).toEqual([]);
+    expect(rules()).toBeUndefined();
+
+    const never = { ...pattern, rule: { kind: "no_such_kind" } };
+    const invalid = await submit({ ...base, id: "p", pattern: never }, true);
+    expect(invalid.rejected[0]?.reason).toBe("pattern is invalid: ast-grep cannot run it");
+    expect(invalid.written?.forbid).toEqual([]);
     expect(rules()).toBeUndefined();
 
     expect((await submit({ ...base, id: "p", pattern })).backtests?.[0]).toMatchObject({ hits_total: 1 });

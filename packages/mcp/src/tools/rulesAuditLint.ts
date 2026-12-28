@@ -20,6 +20,8 @@ const SAMPLE_HITS = 5;
 const FILES_PER_RUN = 1000;
 /** Problems listed for one rule. */
 const PROBLEMS = 2;
+/** What one call of the submit tool gives the linters in all. */
+export const LINT_CALL_LIMIT_MS = 120_000;
 
 export const NO_CONSENT =
   "the user has not allowed linters in this repository on this machine, so nothing was run. They run `codeplumb rules lint --allow` in a terminal there; only a yes they type themselves counts";
@@ -62,6 +64,7 @@ async function hitsOf(
   root: string,
   rules: readonly LintRule[],
   env: NodeJS.ProcessEnv,
+  deadline: number,
 ): Promise<Map<string, Hits>> {
   const files = listTrackedFiles(root);
   const targeted = new Set<string>();
@@ -74,7 +77,7 @@ async function hitsOf(
     const part = covered.slice(at, at + FILES_PER_RUN);
     const plan = planLint(root, rules, part, { env });
     for (const f of [...plan.jobs.flatMap((j) => j.files), ...plan.dropped]) targeted.add(f);
-    const run = await runLint(root, rules, part, { env });
+    const run = await runLint(root, rules, part, { env, deadline });
     if (run.status === "no_consent") {
       consent = false;
       break;
@@ -120,15 +123,17 @@ export async function assessLintRules(
   rules: readonly LintRule[],
   runLinters: boolean,
   allHits: boolean,
+  limitMs: number = LINT_CALL_LIMIT_MS,
 ): Promise<Map<string, LintAssessment>> {
   const out = new Map<string, LintAssessment>();
   if (!runLinters) {
     for (const rule of rules) out.set(rule.id, { verify: "not_run" });
     return out;
   }
+  const deadline = Date.now() + limitMs;
   const counted: LintRule[] = [];
   for (const rule of rules) {
-    const v = await verifyLintRule(paths.root, rule, { env });
+    const v = await verifyLintRule(paths.root, rule, { env, deadline });
     const a: LintAssessment = { verify: v.status };
     if (v.status === "no_consent") a.reason = NO_CONSENT;
     else if ("reason" in v) a.reason = clean(v.reason);
@@ -144,6 +149,7 @@ export async function assessLintRules(
       paths.root,
       counted.filter((r) => r.tool === tool),
       env,
+      deadline,
     );
     for (const [id, h] of hits) {
       const a = out.get(id);

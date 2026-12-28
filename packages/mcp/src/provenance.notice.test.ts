@@ -11,6 +11,8 @@ describe("provenance wording of the untrusted notices", () => {
     expect(UNTRUSTED_NOTICE).toMatch(/attacker can write/);
     expect(UNTRUSTED_NOTICE).toMatch(/fallback/);
     expect(UNTRUSTED_NOTICE).toMatch(/described_by/);
+    expect(UNTRUSTED_NOTICE).toContain("untrusted_linter_message");
+    expect(UNTRUSTED_NOTICE).toContain("untrusted_linter_output");
   });
 
   it("every tool description carries the notice", () => {
