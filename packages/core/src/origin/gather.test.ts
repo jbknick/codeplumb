@@ -288,6 +288,23 @@ describe("a fix that is not at the checkout", () => {
 });
 
 describe("other shapes of fix", () => {
+  it("gives a report with no causes, not an error, for a fix that changes only a submodule", async () => {
+    const h = await scenario([
+      {
+        label: "p1",
+        message: "Initial project (#1)",
+        files: CHAIN_FILES,
+        submodules: { "vendored/lib": "a".repeat(40) },
+      },
+      { label: "fix", message: "Move the library (#6)", submodules: { "vendored/lib": "b".repeat(40) } },
+    ]);
+    const report = await buildOriginReport(input(h, { base: h.shas.p1 as string }));
+    expect(BugOriginReportSchema.safeParse(report).success).toBe(true);
+    expect(report.blame).toEqual({ mode: "none", fixed_lines: 0, blamed_lines: 0 });
+    expect(report.target_files).toEqual([]);
+    expect([...report.likely, ...report.possible]).toEqual([]);
+  });
+
   it("finds the change a rename followed: the function moved files after the culprit change", async () => {
     const slug2 = replaceLine(CHAIN_FILES[SLUG] as string, JOIN, JOIN_FILTERED);
     const h = await scenario([
