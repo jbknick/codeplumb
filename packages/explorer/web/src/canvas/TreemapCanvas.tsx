@@ -8,6 +8,8 @@ import { useRegisterCamera } from "../canvasControls.tsx";
 import { GlassSurface } from "../components/GlassSurface.tsx";
 import Breadcrumb from "../components/smoothui/breadcrumb/index.tsx";
 import { debugEnabled } from "../debug.ts";
+import type { HealthModel } from "../health.ts";
+import { useHealthModel } from "../healthStore.ts";
 import { useRankView } from "../rankedFiles/store.ts";
 import { useRanked } from "../rankedFiles/useRanked.ts";
 import { useRefresh } from "../refresh.ts";
@@ -15,6 +17,7 @@ import type { CanvasProps } from "../slots.ts";
 import { useStore } from "../store.tsx";
 import { currentScheme } from "../theme.ts";
 import { getBool } from "../views/filterUtils.ts";
+import { HealthOverlay } from "../views/HealthOverlay.tsx";
 import { initialColours, personColour } from "../views/personColours.ts";
 import { useReviewFocus } from "../views/reviewFocus.ts";
 import {
@@ -38,6 +41,7 @@ import {
   type Camera,
   type CellLink,
   type CollisionPinMark,
+  type DrawEnv,
   type DrawResult,
   distanceToPolyline,
   drawMap,
@@ -244,7 +248,14 @@ export function TreemapCanvas({
     review: null as ReviewPaintEnv | null,
     team: null as { markers: TeamAreaMarker[]; progress(index: number): number } | null,
     pins: null as CollisionPinsEnv | null,
+    health: null as HealthPaint | null,
   });
+  /** "Color by" badges by node id, placed on their boxes after every frame. */
+  const healthBadges = useRef(new Map<string, HTMLElement>());
+  const registerBadge = useCallback((id: string, el: HTMLElement | null) => {
+    if (el) healthBadges.current.set(id, el);
+    else healthBadges.current.delete(id);
+  }, []);
 
   const sceneKey = useMemo(
     () =>
@@ -472,6 +483,26 @@ export function TreemapCanvas({
   }, [teamOn, team.data, teamSets, scene]);
   const pinsEnv = useCollisionPins(teamOn, pinMarks, teamPicked?.id ?? null);
 
+  // "Color by": the workspace boxes of this map filled by their step, cross-fading over 200 ms from what was drawn.
+  const healthModel = useHealthModel(data?.review ? [] : scene.nodes);
+  const healthKey = JSON.stringify(healthModel?.areas.map((a) => [a.id, a.step, a.text]) ?? []);
+  const healthShown = useRef<HealthPaint | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `healthKey` is the content of `healthModel`
+  useEffect(() => {
+    const before = healthShown.current;
+    if (!before && !healthModel) return;
+    const paint = healthPaint(before, healthModel);
+    healthShown.current = paint;
+    live.current = { ...live.current, health: paint };
+    let raf = 0;
+    const step = () => {
+      engine.current?.redraw();
+      if (paint.progress < 1) raf = requestAnimationFrame(step);
+    };
+    step();
+    return () => cancelAnimationFrame(raf);
+  }, [healthKey]);
+
   useEffect(() => {
     const selectedTier =
       selectedIndex === null ? -1 : kindTier((scene.tree.nodes[selectedIndex] as TreeNode).kind);
@@ -607,7 +638,9 @@ export function TreemapCanvas({
         review: l.review,
         team: l.team,
         pins: l.pins,
+        health: l.health,
       });
+      placeBadges(healthBadges.current, scene, last, sideNavOpenRef.current);
       const remembered = lastLayout.current;
       if (remembered && remembered.map === geo) {
         remembered.cam = { ...cam };
@@ -1223,6 +1256,7 @@ export function TreemapCanvas({
           />
         </GlassSurface>
       )}
+      <HealthOverlay model={healthModel} register={registerBadge} />
       <AnimatePresence>{teamOn && <TeamLayerPanel key="team-panel" />}</AnimatePresence>
       {tooltip && (
         <div className="gc-tooltip" role="tooltip" style={{ left: tooltip.x + 14, top: tooltip.y + 14 }}>
@@ -1234,6 +1268,45 @@ export function TreemapCanvas({
       )}
     </div>
   );
+}
+
+/** How long the "Color by" colors take to cross-fade. */
+const HEALTH_FADE_MS = 200;
+
+type HealthPaint = NonNullable<DrawEnv["health"]>;
+
+/** The paint that leaves `before` for `model`; `progress` reads the clock, and is 1 at once under reduced motion. */
+function healthPaint(before: HealthPaint | null, model: HealthModel | null): HealthPaint {
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const start = performance.now();
+  return {
+    from: before?.to ?? new Map(),
+    to: new Map(model?.areas.map((a) => [a.id, a.step])),
+    // About 7px a character at 12px bold, plus the badge's padding and a gap.
+    reserve: new Map(model?.areas.map((a) => [a.id, a.text.length * 7 + 22])),
+    get progress() {
+      return reduced ? 1 : Math.min(1, (performance.now() - start) / HEALTH_FADE_MS);
+    },
+  };
+}
+
+/** Puts each value badge in the top-right corner of its box, under the Team marker when the box has one. */
+function placeBadges(
+  badges: ReadonlyMap<string, HTMLElement>,
+  scene: Scene,
+  drawn: DrawResult,
+  sideNavOpen: boolean,
+): void {
+  if (badges.size === 0) return;
+  const boxes = new Map(drawn.boxes.map((b) => [scene.nodes[b.index]?.id, b]));
+  const marked = new Set(drawn.teamMarkers.map((m) => scene.nodes[m.index]?.id));
+  for (const [id, el] of badges) {
+    const box = boxes.get(id);
+    // A box off screen (or behind the side nav) has no badge.
+    const shown = box !== undefined && box.x + box.w > (sideNavOpen ? 272 : 0);
+    el.style.display = shown ? "" : "none";
+    if (box) el.style.transform = `translate(${box.x + box.w - 6}px, ${box.y + (marked.has(id) ? 34 : 6)}px)`;
+  }
 }
 
 /** How long the dashed outline of a picked session takes to fade in. */

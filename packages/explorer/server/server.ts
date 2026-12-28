@@ -30,6 +30,7 @@ import {
 import { isLastViewWrite, isTeamPublish, MAX_TEAM_BODY_BYTES, putLastView, teamPublish } from "./team.js";
 import type { ApiContext } from "./types.js";
 import { buildExplorerUrl } from "./url.js";
+import { clearHealthCache } from "./views/health.js";
 import { clearReviewCache } from "./views/review.js";
 
 export {
@@ -284,6 +285,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
     ctx.store = next;
     openedKey = now;
     clearReviewCache();
+    clearHealthCache();
     const closeOld = (): void => {
       try {
         old.close();
@@ -300,6 +302,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
   const refresh = singleFlight<RefreshResult>(() => {
     const run = runRefresh(paths, () => ctx.store, opts.afterWrites).finally(() => {
       clearReviewCache();
+      clearHealthCache();
       if (refreshing === run) refreshing = undefined;
     });
     refreshing = run;
@@ -348,6 +351,7 @@ async function startLocked(opts: ExplorerServerOptions): Promise<ExplorerServer>
           return void sendJson(res, 403, { error: "Missing or bad token" });
         ensureCurrentStore();
         if (layoutPut || dismissPut || refreshPost || overlayOp || teamOp || lastViewPut) {
+          if (dismissPut || overlayOp) clearHealthCache();
           let run: (body: unknown) => unknown;
           let limit: number;
           if (overlayOp) {

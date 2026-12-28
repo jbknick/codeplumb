@@ -1,10 +1,12 @@
 import type { Filters, ViewLevel } from "./api.ts";
+import { type HealthChoice, isHealthChoice } from "./health.ts";
 
 /**
  * Hash route: `#/<view>?focus=<id>&level=<level>&hops=<n>&sel=<id>&<filters>`.
  *
  * - `focus`, `level`, `hops` go to `/api/view/:id` as the query params of the same name.
  * - `saved` is the id of a saved view; it goes to `/api/view/:id` as the query param `saved`.
+ * - `health` is the metric the project map is colored by. It never reaches `/api/view`.
  * - `sel` is the node open in the inspector. It never reaches the server.
  * - Every other key is a filter. They are sent as one JSON `filters` param (see `encodeFilters`).
  */
@@ -18,6 +20,8 @@ export interface Route {
   hops: number | null;
   /** Id of the saved view the map was opened from. Sent to `/api/view/:id` as `saved`. */
   saved: string | null;
+  /** The project map's "Color by" choice; null is None. */
+  health: HealthChoice | null;
   filters: Filters;
 }
 
@@ -28,6 +32,7 @@ export const emptyRoute: Route = {
   level: null,
   hops: null,
   saved: null,
+  health: null,
   filters: {},
 };
 
@@ -50,6 +55,7 @@ export function parseHash(hash: string): Route {
     if (key === "focus") route.focus = value || null;
     else if (key === "sel") route.sel = value || null;
     else if (key === "saved") route.saved = value || null;
+    else if (key === "health") route.health = isHealthChoice(value) ? value : null;
     else if (key === "level") route.level = isLevel(value) ? value : null;
     else if (key === "hops") {
       const n = Number.parseInt(value, 10);
@@ -65,6 +71,7 @@ export function formatHash(route: Route): string {
   if (route.focus) params.set("focus", route.focus);
   if (route.saved) params.set("saved", route.saved);
   if (route.level) params.set("level", route.level);
+  if (route.health) params.set("health", route.health);
   if (route.hops !== null) params.set("hops", String(route.hops));
   // With a focus, an empty `sel=` records "nothing selected", so a reload does not select the focus again.
   if (route.sel) params.set("sel", route.sel);

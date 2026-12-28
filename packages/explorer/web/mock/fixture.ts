@@ -626,6 +626,26 @@ function ego(q: ParsedQuery): ViewData | { error: string; status: number } {
   return { nodes: [...nodes.values()], edges: edgeOut, layoutHint: "bowtie" };
 }
 
+/** `GET /api/health`: synthetic numbers for the mock shop's workspaces, different per workspace. */
+function mockHealth() {
+  const scopes = WORKSPACES.map((w, i) => ({
+    kind: "workspace" as const,
+    id: `ws:${w.name}`,
+    metrics: {
+      functions: 20 + i * 7,
+      dup_groups: i,
+      dup_functions: i * 2,
+      dup_rate: Math.round(((i * 2) / (20 + i * 7)) * 10_000) / 10_000,
+      cross_out: (i * 5) % 11,
+      cross_in: (i * 3) % 7,
+      hubs: i % 3,
+      max_fan_in: 4 + i * 6,
+      avg_direct_consumers: 1.5 + i / 4,
+    },
+  }));
+  return { repo: "pnpm-turbo", sha: "a1b2c3d", committed_at: "2027-01-01T00:00:00Z", scopes };
+}
+
 // ---------- /api/node ----------
 
 function labelOf(id: string): string {
@@ -1364,6 +1384,7 @@ export function handleMockApi(url: URL): MockResponse | null {
     return { status: 200, body: mockTeamViews(url.searchParams.get("scenario")) };
 
   if (path === "/api/overlay") return { status: 200, body: mockOverlay() };
+  if (path === "/api/health") return { status: 200, body: mockHealth() };
 
   if (path.startsWith("/api/layout/")) {
     const view = decodeURIComponent(path.slice("/api/layout/".length));

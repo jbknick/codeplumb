@@ -9,6 +9,7 @@ import {
   useRef,
 } from "react";
 import { api, type Meta, type SearchHit } from "./api.ts";
+import { healthStore } from "./healthStore.ts";
 import { RELOAD_VIEW_EVENT } from "./hooks.ts";
 import { overlayStore } from "./overlayStore.ts";
 import { refreshStore, useRefresh } from "./refresh.ts";
@@ -106,7 +107,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
       meta: null,
       metaError: null,
       sideNavOpen: true,
-      filtersOpen: route.view === "review",
+      // A link to a colored map opens the Filters sheet, where the "Color by" select is.
+      filtersOpen: route.view === "review" || route.health !== null,
       hoverId: null,
       pickedHit: null,
     };
@@ -179,6 +181,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     await write();
     await overlayStore.load();
     await teamViewsStore.reload();
+    // Hidden parts and groups change the health numbers.
+    if (healthStore.get().data) void healthStore.load();
     window.dispatchEvent(new Event(RELOAD_VIEW_EVENT));
   }, []);
 

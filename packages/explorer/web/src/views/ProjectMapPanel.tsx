@@ -17,6 +17,7 @@ import { useStore } from "../store.tsx";
 import { currentScheme } from "../theme.ts";
 import { workspaceColorAt } from "../workspacePalette.ts";
 import { getBool, getList, setBool, setList } from "./filterUtils.ts";
+import { HealthColorBy } from "./HealthColorBy.tsx";
 
 const LEVELS: { id: ViewLevel; label: string; hint: string }[] = [
   { id: "repos", label: "Repos", hint: "One box per repo of the workspace" },
@@ -191,6 +192,8 @@ export function ProjectMapPanel({
     <div className="filter-panel" data-view="project-map">
       {route && onRouteChange && (
         <>
+          <HealthColorBy />
+
           <section className="filter-group" aria-label="Where you are">
             <h3>Where you are</h3>
             {focus ? (
