@@ -51,6 +51,7 @@ export function makeGateRepo(o: GateRepoOptions): GateRepo {
   mkdirSync(home, { recursive: true });
   const env = {
     PATH: process.env.PATH ?? "",
+    CODEPLUMB_PRECISE: "off",
     HOME: home,
     CLAUDE_PLUGIN_DATA: data,
     CODEPLUMB_CREDENTIALS_FILE: join(o.work, "no-credentials.json"),

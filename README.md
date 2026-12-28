@@ -499,7 +499,7 @@ Run `init` in any of them. Search, duplicates, blast radius, and `trace` then wo
 <details>
 <summary><b>Precise mode (SCIP)</b></summary>
 
-Precise mode is on by default. `codeplumb init` and a full `codeplumb index` run the SCIP indexer of every language in the repo and take call and type edges from its output, instead of inferring them. The indexes go to `<data dir>/scip/<repo>/<lang>.scip`. Git hooks, the working layer and `--files` runs never start an indexer; they read the indexes already there.
+Precise mode is on by default. `codeplumb init` and a full `codeplumb index` run the SCIP indexer of every language in the repo and take call and type edges from its output, instead of inferring them. Where an indexer does not resolve a reference (an import it cannot follow to your source, such as a workspace package whose `exports` point at `dist`, or a value typed `any`), the inferred edge stays, and the `precise:` line says how many were kept. The indexes go to `<data dir>/scip/<repo>/<lang>.scip`. Git hooks, the working layer and `--files` runs never start an indexer; they read the indexes already there.
 
 CodePlumb does not install the indexers. Put the ones you want on your `PATH`:
 

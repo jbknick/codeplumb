@@ -29,3 +29,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm check
+      # The tests run without a real indexer. This step runs one, so a change that breaks precise mode shows here.
+      - run: npm install -g @sourcegraph/scip-typescript@0.6.2
+      - run: pnpm exec tsx scripts/smoke-precise.ts

@@ -40,6 +40,8 @@ export interface PreciseRun {
   ms: number;
   /** How many shards of the language produced an index and how many failed (absent for `missing`). */
   shards?: { ok: number; failed: number };
+  /** Inferred edges of this language's files kept because the index did not resolve them (absent when none). */
+  kept?: number;
 }
 
 /** One child process of an indexer (spec section 11). */

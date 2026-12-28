@@ -210,6 +210,7 @@ describe("precise mode in a main upload", () => {
         stale: 0,
         otherRefs: 0,
         overlap: 0,
+        kept: 0,
       },
     };
     restrictScipEdges(result, new Set(["file:r:a.ts", "sym:r:a.ts#f", "sym:r:b.ts#g"]));

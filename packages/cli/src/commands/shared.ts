@@ -39,6 +39,13 @@ function shardNote(p: { shards?: { ok: number; failed: number } }): string {
   return p.shards && total > 1 ? `, ${p.shards.ok} of ${total} shards` : "";
 }
 
+const inferredEdges = (n: number): string => `${n} inferred edge${n === 1 ? "" : "s"}`;
+
+/** What an indexer's status must say when some of its files kept inferred edges: `ok` alone would claim too much. */
+function keptNote(kept: number | undefined): string {
+  return kept ? `, ${inferredEdges(kept)} kept where the index did not resolve the reference` : "";
+}
+
 /** At most this many files with a parse error are named under the count; the rest are counted. */
 export const PARSE_ERROR_FILES_SHOWN = 10;
 
@@ -64,10 +71,12 @@ export function summaryLines(r: IndexResult, dataDir: string): string[] {
     ...parseErrorLines(r),
     ...(r.scip
       ? [
-          `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}, ${r.scip.memberRefs} member references, ${r.scip.external} external, ${r.scip.unmodeled} unmodeled`,
+          `  scip:          ${r.scip.documents} documents, ${r.scip.edges} edges, ${r.scip.unmapped} unmapped, ${r.scip.otherRefs} other references, ${r.scip.stale} stale${r.scip.overlap > 0 ? `, ${r.scip.overlap} overlapping` : ""}, ${r.scip.memberRefs} member references, ${r.scip.external} external, ${r.scip.unmodeled} unmodeled${r.scip.kept > 0 ? `, ${inferredEdges(r.scip.kept)} kept (not resolved by the index)` : ""}`,
         ]
       : []),
-    ...(r.precise ?? []).map((p) => `  precise:       ${p.lang} ${p.status} (${p.ms} ms${shardNote(p)})`),
+    ...(r.precise ?? []).map(
+      (p) => `  precise:       ${p.lang} ${p.status} (${p.ms} ms${shardNote(p)})${keptNote(p.kept)}`,
+    ),
     `  data:          ${dataDir}`,
   ];
 }
