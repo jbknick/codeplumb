@@ -30,10 +30,19 @@ function set(patch: Partial<PlanLayerState>): void {
   for (const l of listeners) l();
 }
 
-/** The newest read or write of the open estimate: an older answer that arrives late is dropped. */
+export const CHANGED = "This estimate changed since it was read. Check it, then try again.";
+
+/** The newest read asked for: an older answer that arrives late is dropped. */
 let newest = 0;
-/** Writes run one after another, so each starts from the area the one before it saved. */
-let writes: Promise<unknown> = Promise.resolve();
+/** How often the open estimate was found changed by someone else. An edit made before such a change is not sent. */
+let changes = 0;
+/** Reads and writes run one after another, so each write starts from what the one before it saved. */
+let queue: Promise<unknown> = Promise.resolve();
+function enqueue(task: () => Promise<void>): Promise<void> {
+  const run = queue.then(task);
+  queue = run;
+  return run;
+}
 
 const messageOf = (err: unknown): string => {
   const message = err instanceof Error ? err.message : String(err);
@@ -61,40 +70,59 @@ export const estimateStore = {
     }
   },
   setOn: (on: boolean) => set({ on, error: null }),
-  async open(planId: string): Promise<void> {
+  /** Reads an estimate. One that is open already stays on screen until the answer differs from it. */
+  open(planId: string): Promise<void> {
     const mine = ++newest;
     if (state.detail?.estimate.plan_id !== planId) set({ detail: null, error: null });
-    try {
-      const detail = await api.estimate(planId);
-      if (mine === newest) set({ detail, error: null });
-    } catch (err) {
-      if (mine !== newest) return;
-      const gone = err instanceof ApiError && err.status === 404;
-      set({ detail: null, error: gone ? "This estimate is not on this machine." : messageOf(err) });
-    }
-  },
-  /** Saves a changed area or state of the open estimate. */
-  edit(change: (area: AreaEntry[]) => AreaEntry[], next: EstimateState): Promise<void> {
-    const planId = state.detail?.estimate.plan_id;
-    const run = writes.then(async () => {
-      const current = state.detail?.estimate;
-      if (!current || current.plan_id !== planId) return;
-      const mine = ++newest;
+    return enqueue(async () => {
       try {
-        const detail = await api.putEstimate(current.plan_id, { area: change(current.area), state: next });
-        if (mine === newest) set({ detail, error: null, list: withSummary(detail) });
+        const detail = await api.estimate(planId);
+        const before = state.detail;
+        if (mine !== newest || JSON.stringify(before) === JSON.stringify(detail)) return;
+        if (before && before.version !== detail.version) changes++;
+        set({ detail, error: null, list: withSummary(detail) });
       } catch (err) {
-        if (mine === newest) set({ error: messageOf(err) });
+        if (mine !== newest) return;
+        const gone = err instanceof ApiError && err.status === 404;
+        if (gone) set({ detail: null, error: "This estimate is not on this machine." });
+        else set({ error: messageOf(err) });
       }
     });
-    writes = run;
-    return run;
+  },
+  /** Saves a changed area or state of the open estimate, as long as it is still the one the user saw. */
+  edit(change: (area: AreaEntry[]) => AreaEntry[], next: EstimateState): Promise<void> {
+    const planId = state.detail?.estimate.plan_id;
+    const seen = changes;
+    return enqueue(async () => {
+      const current = state.detail;
+      if (!current || current.estimate.plan_id !== planId) return;
+      if (seen !== changes) return set({ error: CHANGED });
+      const stillOpen = () => state.detail?.estimate.plan_id === planId;
+      try {
+        const detail = await api.putEstimate(current.estimate.plan_id, {
+          area: change(current.estimate.area),
+          state: next,
+          version: current.version,
+        });
+        if (stillOpen()) set({ detail, error: null, list: withSummary(detail) });
+      } catch (err) {
+        if (!(err instanceof ApiError && err.status === 409)) {
+          if (stillOpen()) set({ error: messageOf(err) });
+          return;
+        }
+        // Someone else saved it first: show what is there now, and drop the edits made against the old one.
+        changes++;
+        const detail = (await api.estimate(current.estimate.plan_id).catch(() => null)) ?? current;
+        if (stillOpen()) set({ detail, error: CHANGED, list: withSummary(detail) });
+      }
+    });
   },
   /** Tests only. */
   reset(): void {
     state = INITIAL;
     newest = 0;
-    writes = Promise.resolve();
+    changes = 0;
+    queue = Promise.resolve();
     for (const l of listeners) l();
   },
 };

@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { AnimatePresence } from "motion/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { EstimateDetail } from "../api.ts";
+import { viewFromRoute } from "../curation.ts";
 import { StoreProvider } from "../store.tsx";
 import { installMockFetch } from "../testUtils.tsx";
-import { estimateStore } from "./estimateStore.ts";
+import { CHANGED, estimateStore, usePlanLayer } from "./estimateStore.ts";
 import { PlanLayerToggle } from "./PlanLayerToggle.tsx";
 import { PlanPanel } from "./PlanPanel.tsx";
 import { confidenceStep, planTiles, TOO_MANY, viewFilters } from "./planModel.ts";
+import { teamStore } from "./teamStore.ts";
 
 const PLAN = "plan:file:docs/cache.md";
 const SLUG = "packages/utils/src/slug.ts";
@@ -18,6 +21,7 @@ const GONE = "sym:r:packages/utils/src/gone.ts#cacheSlug";
 const WS = "ws:r:@acme/utils";
 
 const detail = (): EstimateDetail => ({
+  version: "v1",
   estimate: {
     plan_id: PLAN,
     state: "proposed",
@@ -36,7 +40,7 @@ const detail = (): EstimateDetail => ({
   ],
 });
 
-/** A server with one estimate (or none); a PUT answers with the body it was given. */
+/** A server with one estimate (or none); a PUT saves the body it was given under a new version. */
 function server(opts: { none?: boolean; refuse?: boolean } = {}) {
   let current = detail();
   const summary = { plan_id: PLAN, state: "proposed", base_sha: current.estimate.base_sha, area_total: 3 };
@@ -47,20 +51,35 @@ function server(opts: { none?: boolean; refuse?: boolean } = {}) {
     return undefined;
   });
   const mock = globalThis.fetch;
-  const puts: { url: string; body: { area: { id: string; confidence: number }[]; state: string } }[] = [];
+  type Sent = { area: { id: string; confidence: number }[]; state: string; version: string };
+  const puts: { url: string; body: Sent }[] = [];
   globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
     if (init?.method !== "PUT") return mock(input, init);
     const body = JSON.parse(String(init.body));
     puts.push({ url: String(input), body });
     if (opts.refuse) return Response.json({ error: "area_too_large" }, { status: 400 });
+    if (body.version !== current.version)
+      return Response.json({ error: "estimate_changed" }, { status: 409 });
+    const { version: _sent, ...saved } = body;
     current = {
       ...current,
-      estimate: { ...current.estimate, ...body },
+      version: `${current.version}+`,
+      estimate: { ...current.estimate, ...saved },
       nodes: current.nodes.filter((n) => body.area.some((a: { id: string }) => a.id === n.id)),
     };
     return Response.json(current);
   }) as typeof fetch;
-  return { ...inner, puts };
+  /** Another process saves a new proposal for the same plan. */
+  const propose = () => {
+    current = {
+      ...current,
+      version: "v2",
+      estimate: { ...current.estimate, base_sha: "f".repeat(16), area: [{ id: VERSION, confidence: 0.9 }] },
+      missing: [],
+      nodes: current.nodes.filter((n) => n.id === VERSION),
+    };
+  };
+  return { ...inner, puts, propose };
 }
 
 function open(hash = "#/project-map") {
@@ -75,7 +94,16 @@ function open(hash = "#/project-map") {
 }
 
 beforeEach(() => estimateStore.reset());
-afterEach(() => estimateStore.reset());
+afterEach(() => {
+  estimateStore.reset();
+  teamStore.reset();
+});
+
+/** As on the map: the panel stays mounted while it animates out. */
+function PanelLayer() {
+  const { on } = usePlanLayer();
+  return <AnimatePresence>{on && <PlanPanel key="plan-panel" />}</AnimatePresence>;
+}
 
 describe("Plan panel", () => {
   it("chooses the only estimate and lists its area by file, with the missing ids apart", async () => {
@@ -104,6 +132,7 @@ describe("Plan panel", () => {
         { id: GONE, confidence: 0.3 },
       ],
       state: "proposed",
+      version: "v1",
     });
     await waitFor(() => expect(screen.queryByRole("button", { name: "Remove slugify" })).toBeNull());
   });
@@ -131,7 +160,7 @@ describe("Plan panel", () => {
     open();
     fireEvent.click(await screen.findByRole("button", { name: "Confirm area" }));
     await waitFor(() => expect(screen.getByRole("status").textContent).toBe("Area confirmed"));
-    expect(puts[0]?.body).toEqual({ area: detail().estimate.area, state: "confirmed" });
+    expect(puts[0]?.body).toEqual({ area: detail().estimate.area, state: "confirmed", version: "v1" });
     await screen.findByText("Confirmed");
   });
 
@@ -150,6 +179,63 @@ describe("Plan panel", () => {
       "No estimates yet.Run /codeplumb:plan with a description of the change.",
     );
   });
+
+  it("reads the estimate again when the tab gets focus", async () => {
+    const { propose } = server();
+    open();
+    await screen.findByText("slugify");
+    propose();
+    fireEvent.focus(window);
+    await waitFor(() => expect(screen.queryByText("slugify")).toBeNull());
+    expect(screen.getByText("SLUG_VERSION")).toBeDefined();
+  });
+
+  it("does not send an edit made against what the focus then replaced", async () => {
+    const { propose, puts } = server();
+    open();
+    const confirm = await screen.findByRole("button", { name: "Confirm area" });
+    propose();
+    // The click that brings the window back: focus first, then the button, before the read has answered.
+    fireEvent.focus(window);
+    fireEvent.click(confirm);
+    expect((await screen.findByRole("alert")).textContent).toBe(CHANGED);
+    expect(puts).toHaveLength(0);
+    expect(screen.getByTestId("plan-state").textContent).toBe("Proposed");
+  });
+
+  it("shows the new area and says so when the server refuses a stale write", async () => {
+    const { propose, puts } = server();
+    open();
+    const confirm = await screen.findByRole("button", { name: "Confirm area" });
+    propose();
+    fireEvent.click(confirm);
+    expect((await screen.findByRole("alert")).textContent).toBe(CHANGED);
+    expect(puts).toHaveLength(1);
+    await waitFor(() => expect(screen.queryByText("slugify")).toBeNull());
+    expect(screen.getByTestId("plan-state").textContent).toBe("Proposed");
+  });
+
+  it.each(["the close button", "the Plan switch", "turning Team on"])(
+    "stays closed, with motion on and one estimate, after %s",
+    async (way) => {
+      server();
+      window.location.hash = "#/project-map";
+      estimateStore.setOn(true);
+      render(
+        <StoreProvider>
+          <PlanLayerToggle />
+          <PanelLayer />
+        </StoreProvider>,
+      );
+      await screen.findByText("slugify");
+      if (way === "turning Team on") act(() => teamStore.setOn(true));
+      else if (way === "the Plan switch") fireEvent.click(screen.getByTestId("plan-toggle"));
+      else fireEvent.click(screen.getByRole("button", { name: "Hide the Plan layer" }));
+      await waitFor(() => expect(screen.queryByTestId("plan-panel")).toBeNull(), { timeout: 3000 });
+      expect(estimateStore.get().on).toBe(false);
+      expect(window.location.hash).toBe("#/project-map");
+    },
+  );
 
   it("is switched on by a link with a plan and off by the switch, which drops the plan", async () => {
     server();
@@ -182,6 +268,12 @@ describe("plan model", () => {
     expect(tiles([ws, dir, { id: FILE, kind: "file", path: SLUG }])).toEqual([[FILE, 0.86]]);
     expect(tiles([ws, dir])).toEqual([[dir.id, 0.86]]);
     expect(tiles([ws])).toEqual([[WS, 0.86]]);
+  });
+
+  it("never stores the chosen plan in a saved view", () => {
+    const filters = { plan: PLAN, hideTests: "false" };
+    const saved = viewFromRoute("mine", "Mine", { view: "project-map", level: null, focus: null, filters });
+    expect(saved.spec.filters).toEqual({ hideTests: "false" });
   });
 
   it("keeps the chosen plan out of the view's filters", () => {

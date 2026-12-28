@@ -83,8 +83,11 @@ function circle(rects: readonly Rect[]): { x: number; y: number; r: number } | n
   return { x: left + w / 2, y: top + h / 2, r: Math.hypot(w, h) / 2 };
 }
 
+const inside = (a: Rect, b: Rect): boolean =>
+  a.x >= b.x && a.y >= b.y && a.x + a.w <= b.x + b.w && a.y + a.h <= b.y + b.h;
+
 export interface PlanDrawn {
-  tiles: { index: number; confidence: number; step: 1 | 2 | 3; x: number; y: number; w: number; h: number }[];
+  tiles: (Rect & { index: number; confidence: number; step: 1 | 2 | 3; labelled: boolean })[];
   rings: number;
 }
 
@@ -121,11 +124,13 @@ export function drawPlanLayer(
   ctx.textBaseline = "alphabetic";
   ctx.textAlign = "left";
   ctx.lineJoin = "round";
-  for (const { index, confidence } of plan.tiles) {
-    const r = rectOfTile(index);
+  const rects = plan.tiles.map((t) => rectOfTile(t.index));
+  for (const [i, { index, confidence }] of plan.tiles.entries()) {
+    const r = rects[i] as Rect;
     const step = confidenceStep(confidence);
     const a = plan.tileAlpha(index);
-    drawn.tiles.push({ index, confidence, step, ...r });
+    const tile = { index, confidence, step, labelled: false, ...r };
+    drawn.tiles.push(tile);
     ctx.globalAlpha = FILL[step] * a;
     ctx.fillStyle = colours.accent;
     ctx.fillRect(r.x, r.y, r.w, r.h);
@@ -137,7 +142,10 @@ export function drawPlanLayer(
     ctx.setLineDash([]);
     const text = `${label(index)} · ${confidence.toFixed(2)}`;
     ctx.font = `700 11px ${font}`;
-    if (r.h < 22 || ctx.measureText(text).width > r.w - 10) continue;
+    // A tile around another tile of the area (a file around one of its functions) would print over its label.
+    const encloses = rects.some((o, j) => j !== i && inside(o, r));
+    if (encloses || r.h < 22 || ctx.measureText(text).width > r.w - 10) continue;
+    tile.labelled = true;
     ctx.globalAlpha = a;
     ctx.lineWidth = 4;
     ctx.strokeStyle = colours.surface;

@@ -1,5 +1,6 @@
 // Pure helpers of the curation controls: ids made from names, and the edits a click makes to the overlay state.
 import type { Group, SavedView, Selector } from "./api.ts";
+import { viewFilters } from "./views/planModel.ts";
 
 /** Longest id the server accepts for a group or a saved view (`^[a-z0-9][a-z0-9-]{0,62}$`). */
 const MAX_ID = 63;
@@ -89,7 +90,8 @@ export function viewFromRoute(
       ...(route.focus ? { focus: route.focus } : {}),
       hidden: [],
       groups: [],
-      filters: route.filters,
+      // `plan` names a file of this machine, and a saved view can be published to the team.
+      filters: viewFilters(route.filters),
     },
   };
 }

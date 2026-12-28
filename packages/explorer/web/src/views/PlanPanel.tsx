@@ -259,14 +259,29 @@ export function PlanPanel() {
   }, []);
   // With one estimate there is nothing to choose.
   const only = list?.length === 1 ? list[0]?.plan_id : undefined;
+  // Not while the panel is on its way out: closing drops the plan, and writing it back would open the layer again.
   useEffect(() => {
-    if (chosen === undefined && only !== undefined)
+    if (estimateStore.get().on && chosen === undefined && only !== undefined)
       navigate({ filters: { ...state.route.filters, plan: only } });
   }, [chosen, only, navigate, state.route.filters]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: `generation` only triggers a new read
   useEffect(() => {
     if (chosen !== undefined) void estimateStore.open(chosen);
   }, [chosen, generation]);
+  // A new proposal for the same plan is saved by another process: read again when the tab comes back, as for meta.
+  useEffect(() => {
+    const reread = () => {
+      if (document.visibilityState !== "visible" || !estimateStore.get().on) return;
+      if (chosen === undefined) void estimateStore.load();
+      else void estimateStore.open(chosen);
+    };
+    window.addEventListener("focus", reread);
+    document.addEventListener("visibilitychange", reread);
+    return () => {
+      window.removeEventListener("focus", reread);
+      document.removeEventListener("visibilitychange", reread);
+    };
+  }, [chosen]);
   const shown = detail !== null && detail.estimate.plan_id === chosen ? detail : null;
   const confirmed = shown?.estimate.state === "confirmed";
 

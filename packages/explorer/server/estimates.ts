@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   AreaEntrySchema,
   areaImpact,
@@ -23,8 +24,16 @@ export const MAX_ESTIMATE_BODY_BYTES = 64 * 1024;
 const ID_ROUTE = /^\/api\/estimates\/([^/]+)$/;
 /** More entries than an area holds are accepted by the body schema so that they get `area_too_large`. */
 const BodySchema = z
-  .object({ area: z.array(AreaEntrySchema).max(500), state: z.enum(["proposed", "confirmed"]) })
+  .object({
+    area: z.array(AreaEntrySchema).max(500),
+    state: z.enum(["proposed", "confirmed"]),
+    version: z.string().max(64),
+  })
   .strict();
+
+/** Changes whenever the stored estimate does, also when another process (the MCP tool) saved it. */
+const versionOf = (estimate: PlanEstimate): string =>
+  createHash("sha256").update(JSON.stringify(estimate)).digest("hex").slice(0, 16);
 
 export interface EstimateSummary {
   plan_id: string;
@@ -78,6 +87,7 @@ function detail({ store }: ApiContext, estimate: PlanEstimate) {
   const read = nodeReader(store);
   return {
     estimate,
+    version: versionOf(estimate),
     radius: areaImpact(store, present).radius,
     missing: estimate.area.filter((a) => !known.has(a.id)).map((a) => a.id),
     nodes: present.map((a) => read(a.id)),
@@ -110,8 +120,9 @@ export function estimateWrite(ctx: ApiContext, method: string, pathname: string,
   }
   const parsed = BodySchema.safeParse(body);
   if (!parsed.success) throw new HttpError(400, "Invalid estimate");
-  const { area, state } = parsed.data;
+  const { area, state, version } = parsed.data;
   if (new Set(area.map((a) => a.id)).size > MAX_AREA_NODES) throw new HttpError(400, "area_too_large");
   const before = find(ctx, planId);
+  if (versionOf(before) !== version) throw new HttpError(409, "estimate_changed");
   return detail(ctx, saveEstimate(ctx.store, { ...before, area, state }));
 }

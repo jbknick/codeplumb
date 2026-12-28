@@ -37,7 +37,9 @@ const send = (method: string, p: string, body?: unknown, extra: Record<string, s
   });
 const seed = (area = [{ id: SLUGIFY, confidence: 0.9 }]) =>
   saveEstimate(store, { plan_id: PLAN, state: "proposed", base_sha: "abc123", area });
+const versionNow = async () => ((await (await send("GET", ROUTE)).json()) as Body).version;
 type Body = {
+  version: string;
   estimate: { state: string; base_sha: string; area: { id: string; confidence: number }[] };
   radius: { direct: number; potential: number; reachable: number };
   missing: string[];
@@ -85,7 +87,7 @@ describe("estimate routes", () => {
 
   it("refuses 41 nodes with area_too_large and keeps the saved area", async () => {
     const area = Array.from({ length: 41 }, (_, i) => ({ id: `${SLUG_FILE}${i}`, confidence: 1 }));
-    const r = await send("PUT", ROUTE, { area, state: "proposed" });
+    const r = await send("PUT", ROUTE, { area, state: "proposed", version: await versionNow() });
     expect(r.status).toBe(400);
     expect(await r.json()).toEqual({ error: "area_too_large" });
     expect(readEstimate(store, PLAN)?.area).toHaveLength(1);
@@ -96,17 +98,31 @@ describe("estimate routes", () => {
       { id: SLUG_FILE, confidence: 1 },
       { id: GONE, confidence: 0.5 },
     ];
-    const put = (await (await send("PUT", ROUTE, { area, state: "confirmed" })).json()) as Body;
+    const put = (await (
+      await send("PUT", ROUTE, { area, state: "confirmed", version: await versionNow() })
+    ).json()) as Body;
     const got = (await (await send("GET", ROUTE)).json()) as Body;
     expect(got).toEqual(put);
     expect(got.estimate).toEqual({ plan_id: PLAN, state: "confirmed", base_sha: "abc123", area });
+  });
+
+  it("refuses a write when the estimate changed since it was read, and writes nothing", async () => {
+    const version = await versionNow();
+    // A new proposal for the same plan, as `codeplumb_propose_change` saves it.
+    const area = [{ id: SLUG_FILE, confidence: 0.7 }];
+    saveEstimate(store, { plan_id: PLAN, state: "proposed", base_sha: "def456", area });
+    const stale = { area: [{ id: SLUGIFY, confidence: 0.9 }], state: "confirmed", version };
+    const r = await send("PUT", ROUTE, stale);
+    expect(r.status).toBe(409);
+    expect(await r.json()).toEqual({ error: "estimate_changed" });
+    expect(readEstimate(store, PLAN)).toMatchObject({ state: "proposed", area });
   });
 
   it("answers 400 for a bad body and 404 for an unknown id", async () => {
     expect((await send("PUT", ROUTE, { area: [], state: "done" })).status).toBe(400);
     const other = "/api/estimates/plan%3Atext%3A000000000000";
     expect((await send("GET", other)).status).toBe(404);
-    expect((await send("PUT", other, { area: [], state: "proposed" })).status).toBe(404);
+    expect((await send("PUT", other, { area: [], state: "proposed", version: "x" })).status).toBe(404);
     expect((await send("DELETE", other)).status).toBe(404);
   });
 
@@ -116,7 +132,7 @@ describe("estimate routes", () => {
   });
 
   it("gives writes the same token and origin checks as the overlay", async () => {
-    const body = { area: [], state: "proposed" };
+    const body = { area: [], state: "proposed", version: await versionNow() };
     expect((await send("PUT", ROUTE, body, { "x-codeplumb-token": "no" })).status).toBe(403);
     expect((await send("DELETE", ROUTE, undefined, { origin: "http://evil.example" })).status).toBe(403);
     expect(readEstimate(store, PLAN)?.area).toHaveLength(1);
@@ -136,8 +152,11 @@ describe("estimate routes", () => {
       spec: { view: "project-map", hidden: [], groups: [], filters: {} },
     });
     const before = readOverlay(store);
-    await send("PUT", ROUTE, { area: [{ id: SLUG_FILE, confidence: 1 }], state: "proposed" });
-    await send("PUT", ROUTE, { area: [], state: "confirmed" });
+    const area = [{ id: SLUG_FILE, confidence: 1 }];
+    for (const next of [area, []]) {
+      const r = await send("PUT", ROUTE, { area: next, state: "confirmed", version: await versionNow() });
+      expect(r.status).toBe(200);
+    }
     await send("DELETE", ROUTE);
     expect(readOverlay(store)).toEqual(before);
   });

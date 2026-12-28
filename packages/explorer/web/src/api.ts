@@ -837,6 +837,8 @@ export interface EstimateDetail {
   radius: { direct: number; potential: number; reachable: number };
   missing: string[];
   nodes: EstimateNode[];
+  /** Names what is stored; a write sends it back and is refused when it no longer matches. */
+  version: string;
 }
 
 /** `GET /api/team/layer`: read from the local team cache; the server makes no request to a team server for it. */
@@ -886,7 +888,7 @@ export const api = {
     getJson<{ estimates: EstimateSummary[] }>("/api/estimates", {}, signal),
   estimate: (planId: string, signal?: AbortSignal) =>
     getJson<EstimateDetail>(`/api/estimates/${encodeURIComponent(planId)}`, {}, signal),
-  putEstimate: (planId: string, body: { area: AreaEntry[]; state: EstimateState }) =>
+  putEstimate: (planId: string, body: { area: AreaEntry[]; state: EstimateState; version: string }) =>
     writeJson<EstimateDetail>("PUT", `/api/estimates/${encodeURIComponent(planId)}`, body),
   // `scenario` and `view` are mock-only: the mock answers with that scenario's repo name and counts (they differ
   // between the 2D and 3D datasets). The real server ignores both.

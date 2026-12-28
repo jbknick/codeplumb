@@ -130,7 +130,10 @@ const probe = (page: Page) =>
   map(page).evaluate((el) => {
     el.dispatchEvent(new CustomEvent("codeplumb:probe"));
     return JSON.parse((el as HTMLElement).dataset.probe ?? "{}") as {
-      plan: { rings: number; tiles: { id: string; step: number; confidence: number }[] } | null;
+      plan: {
+        rings: number;
+        tiles: { id: string; step: number; confidence: number; labelled: boolean }[];
+      } | null;
     };
   });
 
@@ -168,6 +171,12 @@ test("choosing an estimate highlights its nodes; remove, add and confirm survive
       [`file:${REPO}:${SLUG}`, 1],
       [SLUGIFY, 3],
     ]);
+  // The file's tile holds the function's: only the inner one is labeled. Neither has a caller, so no ring.
+  expect((await probe(page)).plan?.tiles.map((t) => [t.id, t.labelled]).sort()).toEqual([
+    [`file:${REPO}:${SLUG}`, false],
+    [SLUGIFY, true],
+  ]);
+  expect((await probe(page)).plan?.rings).toBe(0);
   await shot(page, "proposed");
 
   await page.getByRole("button", { name: "Remove SLUG_VERSION" }).click();
@@ -176,7 +185,11 @@ test("choosing an estimate highlights its nodes; remove, add and confirm survive
   await page.getByRole("button", { name: "Add selected node" }).click();
   await expect(rows(page)).toHaveCount(2);
   await expect(panel(page)).toContainText("formatRelativeDate");
-  await expect(page.getByTestId("plan-radius")).toContainText("direct");
+  // The added function has callers at hop 1 and further: a ring for each.
+  await expect(page.getByTestId("plan-radius")).toHaveText(
+    /^[1-9]\d* direct, [1-9]\d* potential, 0 reachable$/,
+  );
+  await expect.poll(async () => (await probe(page)).plan?.rings).toBe(2);
   // Reduced motion: nothing is still animating in the panel.
   expect(await panel(page).evaluate((el) => el.getAnimations({ subtree: true }).length)).toBe(0);
   await shot(page, "edited");
@@ -193,15 +206,23 @@ test("choosing an estimate highlights its nodes; remove, add and confirm survive
 });
 
 test("ids that left the index are listed apart", async ({ page }) => {
-  seed([...PROPOSED, { id: `sym:${REPO}:packages/utils/src/gone.ts#cacheSlug`, confidence: 0.5 }]);
+  seed([
+    ...PROPOSED,
+    { id: DATE_FN, confidence: 0.6 },
+    { id: `sym:${REPO}:packages/utils/src/gone.ts#cacheSlug`, confidence: 0.5 },
+  ]);
   await openMap(page);
   await toggle(page).click();
   await expect(panel(page)).toContainText("No longer in the index");
   await expect(page.getByTestId("plan-missing")).toContainText("cacheSlug");
   // At the Files level a function shows on its file's tile.
   await expect
-    .poll(async () => (await probe(page)).plan?.tiles.map((t) => [t.id, t.confidence]))
-    .toEqual([[`file:${REPO}:${SLUG}`, 0.86]]);
+    .poll(async () => (await probe(page)).plan?.tiles.map((t) => [t.id, t.confidence]).sort())
+    .toEqual([
+      [`file:${REPO}:packages/utils/src/date.ts`, 0.6],
+      [`file:${REPO}:${SLUG}`, 0.86],
+    ]);
+  await expect.poll(async () => (await probe(page)).plan?.rings).toBe(2);
   await shot(page, "missing-nodes");
 });
 
