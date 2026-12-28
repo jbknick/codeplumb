@@ -23,7 +23,7 @@ A recipe (`.codeplumb/recipe.json`) is a set of rules that teach the index to fi
 3. `codeplumb_recipe_submit` with `work_id`, `claim_token` and `rules` (or `skip`). While the answer has `resubmit: true`, follow the fixed `fix` text and submit again (3 attempts).
 4. `codeplumb_recipe_claim` with `role: "reviewer"` (omit `worker_id` so the server mints a new one) returns a rule and a sample of sites.
 5. `codeplumb_recipe_review` with `work_id`, `claim_token`, a verdict per site, `decision`, `reason` and a short `note`.
-6. Repeat from step 2, at most 8 claims per run. Then tell the user to run `codeplumb recipe promote` to write the approved rules.
+6. Repeat from step 2, at most 8 claims per run. Then tell the user to run `codeplumb recipe promote` to write the approved rules, and to read any `warning:` line it prints.
 
 One context did both the draft and the review, so the lock records the review as `independent: false`. For an independent review without subagents, the user can run `codeplumb recipe work --headless` (separate author and reviewer processes, needs a signed-in `claude`).
 

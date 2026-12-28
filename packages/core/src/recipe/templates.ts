@@ -363,3 +363,30 @@ export function proposedRecipeText(store: Store): string | null {
   if (Array.isArray(shell.helpers)) shell.helpers = [...shell.helpers].sort((a, b) => order(a) - order(b));
   return `${JSON.stringify({ ...shell, rules }, null, 2)}\n`;
 }
+
+/** A template's router rules whose routers none of `recipeRules` makes, with the template's rules that need them. */
+export interface MissingRouter {
+  router: string;
+  /** The router rule as the template has it. */
+  rule: unknown;
+  needed_by: string[];
+}
+
+/**
+ * A template's mount, verb and middleware rules make nothing without its router rule (a `router` emit with no `base`,
+ * which only adds to a router). For each template of `ids`: its router rules that `recipeRules` lacks under any name.
+ */
+export function missingRouters(ids: readonly string[], recipeRules: readonly unknown[]): MissingRouter[] {
+  const have = new Set(recipeRules.map(ruleSignature));
+  const isRouter = (r: unknown) => {
+    const emit = (r as { emit?: { kind?: string; base?: unknown } }).emit;
+    return emit?.kind === "router" && emit.base === undefined;
+  };
+  return RECIPE_TEMPLATES.flatMap((t) => {
+    const needed_by = ids.filter((id) => t.rules.some((r) => ruleId(r) === id && !isRouter(r)));
+    if (needed_by.length === 0) return [];
+    return t.rules
+      .filter((r) => isRouter(r) && !have.has(ruleSignature(r)))
+      .map((rule) => ({ router: ruleId(rule), rule, needed_by }));
+  });
+}

@@ -13,7 +13,7 @@ import { sameContext, workerForToken } from "./recipeToken.js";
 /** What follows a `revise` of a template rule. */
 const TEMPLATE_REVISE_NEXT =
   "No author redrafts a template rule. A person decides: `codeplumb recipe status` lists it with the reasons, " +
-  "`codeplumb recipe reject <rule-id>` drops it, and adding it to .codeplumb/recipe.json then `codeplumb recipe adopt` keeps it.";
+  "`codeplumb recipe reject <rule-id>` drops it, and adding it (with its helpers) to .codeplumb/recipe.json then `codeplumb recipe adopt` keeps it.";
 
 const verdicts = z
   .array(z.object({ site_id: z.string().min(1).max(300), verdict: z.string().min(1).max(40) }))

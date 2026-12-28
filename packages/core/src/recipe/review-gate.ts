@@ -184,7 +184,8 @@ function templateSiblings(store: Store, row: RuleRow): unknown[] {
   if (row.origin !== "template") return [];
   const rows = store.db
     .prepare(
-      "SELECT body FROM recipe_rules WHERE repo = ? AND drafted_by = ? AND rule_id <> ? ORDER BY rowid",
+      `SELECT body FROM recipe_rules WHERE repo = ? AND origin = 'template' AND drafted_by = ? AND rule_id <> ?
+       ORDER BY rowid`,
     )
     .all(store.repo(), row.drafted_by, row.rule_id) as { body: string }[];
   return rows.flatMap((r) => {
@@ -431,6 +432,15 @@ export async function submitReview(
     decided.state === "draft" && row.origin === "template"
       ? { state: "proposed", why: "revise", reasons: decided.reasons }
       : decided;
+  // What an approval went over, so that a person is not told the reviewer asked for a revision.
+  const over =
+    input.decision === "approve" && "reasons" in outcome
+      ? [
+          ...(counts.wrong > REVIEW_MAX_WRONG ? ["wrong"] : []),
+          ...(counts.unsure > REVIEW_MAX_UNSURE ? ["unsure"] : []),
+          ...(counts.missed > REVIEW_MAX_MISSED ? ["missed"] : []),
+        ]
+      : [];
   const note = NOTE_OK(input.note);
   const review = JSON.stringify({
     outcome: outcome.state,
@@ -439,6 +449,7 @@ export async function submitReview(
     independent: opts.independent ?? true,
     ...counts,
     ...("reasons" in outcome ? { reasons: outcome.reasons } : {}),
+    ...(over.length > 0 ? { over } : {}),
     ...(outcome.state === "proposed" ? { why: outcome.why } : {}),
   });
 

@@ -17,7 +17,8 @@ import {
   serializeLock,
   shellHash,
 } from "./lock.js";
-import { flaggedRules } from "./work.js";
+import { type MissingRouter, missingRouters } from "./templates.js";
+import { type Flag, flaggedRules } from "./work.js";
 
 /** Writes `text` to `file` through a temp file in the same directory, then renames it over `file`. */
 export function writeFileAtomic(file: string, text: string): void {
@@ -95,17 +96,17 @@ export interface AdoptResult {
   wrote: boolean;
   errors: string[];
   /** Adopted rules that a reviewer asked to revise; absent when there is none. */
-  flagged?: { rule_id: string; reasons: string[] }[];
+  flagged?: Flag[];
 }
 
 /** The reviewer's flags on `ids`, from the store; empty without a store. */
-function flagsOf(paths: CodePlumbPaths, ids: readonly string[]): { rule_id: string; reasons: string[] }[] {
+function flagsOf(paths: CodePlumbPaths, ids: readonly string[]): Flag[] {
   const store = openOf(paths);
   if (!store) return [];
   try {
     return flaggedRules(store)
       .filter((r) => ids.includes(r.rule_id))
-      .map(({ rule_id, reasons }) => ({ rule_id, reasons }));
+      .map(({ rule, shell, ...flag }) => flag);
   } finally {
     store.close();
   }
@@ -271,6 +272,8 @@ export interface PromoteResult {
   changes: FileChange[];
   /** Rules in the recipe that stay unapproved because the lock has no entry for them. */
   unlocked: string[];
+  /** Router rules the recipe lacks while template rules that need them are written; absent when there is none. */
+  unrouted?: MissingRouter[];
   wrote: boolean;
   dryRun: boolean;
   errors: string[];
@@ -451,6 +454,11 @@ export function promoteRecipe(paths: CodePlumbPaths, opts: { dryRun?: boolean } 
     };
     const afterLock = serializeLock(lockOut);
     result.unlocked = recipe.rules.map((r) => r.id).filter((id) => lockOut.rules[id] === undefined);
+    const unrouted = missingRouters(
+      rows.filter((r) => r.origin === "template").map((r) => r.rule_id),
+      [...byId].filter(([id]) => lockOut.rules[id] !== undefined).map(([, body]) => body),
+    );
+    if (unrouted.length > 0) result.unrouted = unrouted;
     if (beforeRecipe !== afterRecipe)
       result.changes.push({ path: RECIPE_PATH, before: beforeRecipe, after: afterRecipe });
     if (beforeLock !== afterLock)

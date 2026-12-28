@@ -120,27 +120,51 @@ function draftedByOf(store: Store, row: WorkRow): string | undefined {
   return r?.drafted_by ?? undefined;
 }
 
-/** A rule a reviewer asked to revise and no author redrafts (a template rule): a person decides about it. */
-export interface FlaggedRule {
+/** Why a rule a reviewer looked at still waits for a person. */
+export interface Flag {
   rule_id: string;
+  /** `revise`: sent back, and no author redrafts a template rule. `gate_failed`: approved, but the gate failed. */
+  why: "revise" | "gate_failed";
   /** The reviewer's fixed reason codes. */
   reasons: string[];
+  /** The verdict counts over their limit when the reviewer's decision was `approve`. */
+  over?: string[];
+}
+
+export interface FlaggedRule extends Flag {
   rule: Record<string, unknown>;
   shell: Record<string, unknown>;
+  /** For a router rule that is not in the recipe: the rules of its template that make nothing without it. */
+  needed_by?: string[];
 }
+
+export function flagText(f: Flag): string {
+  if (f.why === "gate_failed") return "the reviewer approved it, but the gate failed at review";
+  if (f.over) return `the reviewer approved it, but too many sites were ${f.over.join(" and ")}`;
+  const codes = f.reasons.filter((c) => c !== "none");
+  return `the reviewer asked for a revision${codes.length > 0 ? ` (${codes.join(", ")})` : ""}`;
+}
+
+const codes = (v: unknown): string[] => (Array.isArray(v) ? v.filter((c) => typeof c === "string") : []);
 
 export function flaggedRules(store: Store): FlaggedRule[] {
   const rows = store.db
     .prepare(
       `SELECT rule_id, body, shell, review FROM recipe_rules WHERE repo = ? AND state = 'proposed'
-       AND json_extract(CASE WHEN json_valid(review) THEN review END, '$.why') = 'revise' ORDER BY rowid`,
+       AND (json_extract(CASE WHEN json_valid(review) THEN review END, '$.why') = 'revise'
+         OR (origin = 'template'
+           AND json_extract(CASE WHEN json_valid(review) THEN review END, '$.why') = 'gate_failed'))
+       ORDER BY rowid`,
     )
     .all(store.repo()) as { rule_id: string; body: string; shell: string | null; review: string }[];
   return rows.map((r) => {
-    const { reasons } = parseReasons(r.review);
+    const review = parseReasons(r.review);
+    const over = codes(review.over);
     return {
       rule_id: r.rule_id,
-      reasons: Array.isArray(reasons) ? reasons.filter((c) => typeof c === "string") : [],
+      why: review.why === "gate_failed" ? "gate_failed" : "revise",
+      reasons: codes(review.reasons),
+      ...(over.length > 0 ? { over } : {}),
       rule: parseReasons(r.body),
       shell: parseReasons(r.shell),
     };

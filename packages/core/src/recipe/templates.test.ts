@@ -603,6 +603,68 @@ describe("review of whole templates", () => {
     }
   }, 120_000);
 
+  it("promote names a rejected router, and adding it as the warning says gives the rules their router", async () => {
+    const repo = await proposedFrom("go-recipes");
+    try {
+      const routers = ["chi-router", "gin-engine"];
+      await reviewAll(repo, (id) => (routers.includes(id) ? "reject" : "approve"));
+      const promoted = promoteRecipe(repo.paths);
+      expect(promoted.unrouted?.map((m) => m.router)).toEqual(routers);
+      expect(promoted.unrouted?.[0]?.needed_by).toContain("chi-verb");
+      expect(promoted.unrouted?.[1]?.needed_by).toContain("gin-verb");
+
+      const file = join(repo.repo.dir, ".codeplumb/recipe.json");
+      const recipe = JSON.parse(readFileSync(file, "utf8")) as { rules: unknown[] };
+      const added = promoted.unrouted?.map((m) => m.rule) ?? [];
+      writeFileSync(file, JSON.stringify({ ...recipe, rules: [...recipe.rules, ...added] }));
+      expect((await adoptRecipe(repo.paths)).adopted.sort()).toEqual(routers);
+    } finally {
+      repo.store.close();
+    }
+  }, 120_000);
+
+  it("status lists a flagged router with the rules that need it, and a rule that failed the gate", async () => {
+    const repo = await proposedFrom("go-recipes");
+    try {
+      await reviewAll(repo, (id) => (id === "chi-router" ? "revise" : "approve"));
+      repo.store.db
+        .prepare(
+          `UPDATE recipe_rules SET state = 'proposed', review = '{"outcome":"proposed","why":"gate_failed"}' WHERE rule_id = 'gin-use'`,
+        )
+        .run();
+      const status = recipeStatus(repo.paths);
+      expect(status.flagged).toMatchObject([
+        { rule_id: "chi-router", why: "revise" },
+        { rule_id: "gin-use", why: "gate_failed" },
+      ]);
+      expect(status.flagged?.[0]?.needed_by).toContain("chi-verb");
+      const text = recipeStatusText(status);
+      expect(text).toContain("make nothing without the router rule chi-router");
+      expect(text).toContain("gin-use: the reviewer approved it, but the gate failed at review");
+      expect(text).toContain("`shell` keys");
+    } finally {
+      repo.store.close();
+    }
+  }, 120_000);
+
+  it("an approval over too many unsure sites is flagged as that, not as a revise", async () => {
+    const repo = await proposedFrom("go-recipes");
+    try {
+      // `chi-verb` has more than one sampled site; with no verdict each counts as unsure.
+      repo.store.db.prepare("UPDATE recipe_work SET priority = 1 WHERE target = 'rule:chi-verb@1'").run();
+      const item = claimRecipeWork(repo.store, { workerId: "reviewer", role: "reviewer" });
+      const input: ReviewInput = { decision: "approve", reason: "none", verdicts: [] };
+      await submitReview(repo.store, repo.paths, item?.id as string, input, { workerId: "reviewer" });
+      const [flag] = recipeStatus(repo.paths).flagged ?? [];
+      expect(flag).toMatchObject({ rule_id: "chi-verb", why: "revise", over: ["unsure"] });
+      expect(recipeStatusText(recipeStatus(repo.paths))).toContain(
+        "chi-verb: the reviewer approved it, but too many sites were unsure",
+      );
+    } finally {
+      repo.store.close();
+    }
+  }, 120_000);
+
   it("revise on a template rule keeps it proposed, lists it for a person and is not promoted", async () => {
     const repo = await proposedFrom("go-recipes");
     try {
@@ -617,7 +679,7 @@ describe("review of whole templates", () => {
         { rule_id: "chi-use", reasons: ["too_broad"], rule: { id: "chi-use" } },
       ]);
       const text = recipeStatusText(status);
-      expect(text).toContain("chi-use: too_broad");
+      expect(text).toContain("chi-use: the reviewer asked for a revision (too_broad)");
       expect(text).toContain("codeplumb recipe reject");
 
       const promoted = promoteRecipe(repo.paths);
@@ -630,7 +692,7 @@ describe("review of whole templates", () => {
       writeFileSync(file, JSON.stringify({ ...recipe, rules: [...recipe.rules, status.flagged?.[0]?.rule] }));
       const adopted = await adoptRecipe(repo.paths);
       expect(adopted.adopted).toEqual(["chi-use"]);
-      expect(adopted.flagged).toEqual([{ rule_id: "chi-use", reasons: ["too_broad"] }]);
+      expect(adopted.flagged).toEqual([{ rule_id: "chi-use", why: "revise", reasons: ["too_broad"] }]);
       expect(recipeStatus(repo.paths).flagged).toBeUndefined();
 
       rejectRule(repo.paths, "chi-use");
@@ -638,5 +700,70 @@ describe("review of whole templates", () => {
     } finally {
       repo.store.close();
     }
+  }, 120_000);
+});
+
+describe("the looser gate is for template rules only", () => {
+  const calls = (n: number) => ({
+    "package.json": JSON.stringify({ name: "solo", dependencies: { react: "^19.0.0" } }),
+    "src/calls.ts": Array.from(
+      { length: n },
+      (_, i) => `export const a${i} = () => fetch("/api/users/${i}");\n`,
+    ).join(""),
+  });
+
+  /** Approves the queued review of `ruleId` with every site correct, after `change` to the store. */
+  async function approve(files: Record<string, string>, ruleId: string, change: string) {
+    const { paths, store } = await indexed(files);
+    try {
+      await proposeFromTemplates(store, paths);
+      store.db.exec(change);
+      store.db.prepare("UPDATE recipe_work SET priority = 1 WHERE target = ?").run(`rule:${ruleId}@1`);
+      const item = claimRecipeWork(store, { workerId: "reviewer", role: "reviewer" });
+      const sample = await buildReviewSample(store, paths, item as NonNullable<typeof item>);
+      return await submitReview(
+        store,
+        paths,
+        item?.id as string,
+        {
+          decision: "approve",
+          reason: "none",
+          verdicts: sample.map((s) => ({
+            site: s.id as string,
+            verdict: s.group === "unmatched" ? "correctly_unmatched" : "correct",
+          })),
+        },
+        { workerId: "reviewer" },
+      );
+    } finally {
+      store.close();
+    }
+  }
+
+  const gateFailed = { state: "proposed", why: "gate_failed" };
+  const goRecipes = () => stripRecipe(readTree(join(fixtures, "go-recipes")));
+
+  it("a model rule needs 2 matches", async () => {
+    const asModel = "UPDATE recipe_rules SET origin = 'model' WHERE rule_id = 'fetch-get'";
+    expect(await approve(calls(2), "fetch-get", asModel)).toMatchObject({ state: "approved" });
+    expect(await approve(calls(1), "fetch-get", asModel)).toMatchObject(gateFailed);
+  });
+
+  it("a model rule's matches must be probe sites", async () => {
+    // A router call is no probe site. It is given the 2 examples of each kind a model rule needs.
+    const asModel = `UPDATE recipe_rules SET origin = 'model', body = json_set(body,
+      '$.examples.match[#]', body ->> '$.examples.match[0]',
+      '$.examples.noMatch[#]', body ->> '$.examples.noMatch[0]') WHERE rule_id = 'chi-router'`;
+    expect(await approve(goRecipes(), "chi-router", asModel)).toMatchObject(gateFailed);
+  }, 120_000);
+
+  it("a model rule gets no siblings, whatever its worker is called", async () => {
+    const asModel = "UPDATE recipe_rules SET origin = 'model' WHERE rule_id = 'chi-verb'";
+    expect(await approve(goRecipes(), "chi-verb", asModel)).toMatchObject(gateFailed);
+  }, 120_000);
+
+  it("a model rule whose worker is called like a template is no sibling", async () => {
+    const asModel = "UPDATE recipe_rules SET origin = 'model' WHERE rule_id = 'chi-router'";
+    expect(await approve(goRecipes(), "chi-verb", asModel)).toMatchObject(gateFailed);
   }, 120_000);
 });
