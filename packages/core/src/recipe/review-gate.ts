@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { loadConfig } from "../config/index.js";
 import { pathOfFileId } from "../ids.js";
 import { validateOverviewText } from "../overview/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
@@ -10,6 +11,7 @@ import { loadRecipe } from "./load.js";
 import {
   getRecipeWork,
   parseReasons,
+  parseRuleTarget,
   type RecipeWorkItem,
   readLines,
   type SheetSite,
@@ -156,14 +158,14 @@ const asRecord = (v: unknown): Record<string, unknown> | undefined =>
   v !== null && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 
 function ruleOf(store: Store, item: Pick<RecipeWorkItem, "repo" | "target">): RuleRow | undefined {
-  const m = /^rule:(.+)@(\d+)$/.exec(item.target);
-  if (!m) return undefined;
+  const rule = parseRuleTarget(item.target);
+  if (!rule) return undefined;
   return store.db
     .prepare(
       `SELECT rule_id, revision, rule_hash, body, shell, state, origin, candidate, drafted_by
        FROM recipe_rules WHERE repo = ? AND rule_id = ? AND revision = ?`,
     )
-    .get(item.repo, m[1], Number(m[2])) as RuleRow | undefined;
+    .get(item.repo, rule.ruleId, rule.revision) as RuleRow | undefined;
 }
 
 interface RuleRun {
@@ -379,7 +381,11 @@ export async function submitReview(
           kind: n.kind,
           file: pathOfFileId(n.fileId),
         })),
-        minMatches: opts.minMatches ?? 2,
+        // A template rule was proposed with one match as enough (`proposeFromTemplates`); review asks no more of it.
+        minMatches:
+          row.origin === "template"
+            ? Math.min(1, opts.minMatches ?? loadConfig(paths).recipes.minMatches)
+            : (opts.minMatches ?? 2),
       },
       deps,
     );

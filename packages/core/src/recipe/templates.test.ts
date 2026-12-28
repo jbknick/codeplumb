@@ -6,9 +6,11 @@ import { indexRepo } from "../indexer.js";
 import { openStore } from "../store/index.js";
 import { readTemplateSites } from "./draft.js";
 import { adoptRecipe, rejectRule } from "./promote.js";
+import { buildReviewSample, type ReviewInput, submitReview } from "./review-gate.js";
 import { RecipeSchema } from "./schema.js";
 import { proposedRecipeText, proposeFromTemplates, RECIPE_TEMPLATES } from "./templates.js";
 import { endpointLabels, indexGraph, makeRepo, pathsFor } from "./testkit.js";
+import { buildWorkSheet, claimRecipeWork, type ReviewSheet } from "./work.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const fixtures = join(here, "../../../../fixtures");
@@ -405,5 +407,103 @@ describe("recipe templates", () => {
         store.close();
       }
     });
+  });
+});
+
+describe("review of a template rule", () => {
+  const solo = (calls: number) => ({
+    "package.json": JSON.stringify({ name: "solo", dependencies: { react: "^19.0.0" } }),
+    "src/calls.ts": Array.from(
+      { length: calls },
+      (_, i) => `export const a${i} = () => fetch("/api/users/${i}");\n`,
+    ).join(""),
+  });
+  type Indexed = Awaited<ReturnType<typeof indexed>>;
+
+  /** The queued review as versions up to 0.22.0 wrote it: no revision in the target. */
+  const asOldItem = ({ store }: Indexed) =>
+    store.db.prepare("UPDATE recipe_work SET target = 'rule:fetch-get' WHERE task = 'review'").run();
+  const items = ({ store }: Indexed) =>
+    store.db.prepare("SELECT target, status FROM recipe_work WHERE task = 'review'").all();
+  const state = ({ store }: Indexed) =>
+    store.db.prepare("SELECT state FROM recipe_rules WHERE rule_id = 'fetch-get'").get();
+
+  /** Claims the queued review and answers every sampled site as correct. */
+  async function review({ store, paths }: Indexed, decision: ReviewInput["decision"]) {
+    const item = claimRecipeWork(store, { workerId: "reviewer", role: "reviewer" });
+    if (!item) throw new Error("no review item");
+    const sample = await buildReviewSample(store, paths, item);
+    const sheet = buildWorkSheet(store, paths, item, { sample }) as ReviewSheet;
+    expect(sheet.rule).toMatchObject({ id: "fetch-get" });
+    expect(sheet.sample.length).toBeGreaterThan(0);
+    return submitReview(
+      store,
+      paths,
+      item.id,
+      {
+        decision,
+        reason: decision === "approve" ? "none" : "false_positive",
+        verdicts: sheet.sample.map((s) => ({ site: s.id as string, verdict: "correct" })),
+      },
+      { workerId: "reviewer" },
+    );
+  }
+
+  for (const [decision, outcome] of [
+    ["approve", "approved"],
+    ["reject", "rejected"],
+  ] as const) {
+    it(`${decision}: from the queue to the stored rule`, async () => {
+      const repo = await indexed(solo(2));
+      try {
+        await proposeFromTemplates(repo.store, repo.paths);
+        expect(items(repo)).toEqual([{ target: "rule:fetch-get@1", status: "pending" }]);
+        expect(await review(repo, decision)).toEqual({ state: outcome, rule_id: "fetch-get" });
+        expect(state(repo)).toEqual({ state: outcome });
+        expect(items(repo)).toMatchObject([{ status: "done" }]);
+      } finally {
+        repo.store.close();
+      }
+    });
+
+    it(`${decision}: an item queued without a revision, after init runs twice more`, async () => {
+      const repo = await indexed(solo(2));
+      try {
+        await proposeFromTemplates(repo.store, repo.paths);
+        asOldItem(repo);
+        await proposeFromTemplates(repo.store, repo.paths);
+        await proposeFromTemplates(repo.store, repo.paths);
+        expect(items(repo)).toEqual([{ target: "rule:fetch-get", status: "pending" }]);
+        expect(await review(repo, decision)).toEqual({ state: outcome, rule_id: "fetch-get" });
+        expect(state(repo)).toEqual({ state: outcome });
+        expect(claimRecipeWork(repo.store, { workerId: "reviewer", role: "reviewer" })).toBeNull();
+      } finally {
+        repo.store.close();
+      }
+    });
+  }
+
+  it("approves a rule with one match, which is all a template rule needs", async () => {
+    const repo = await indexed(solo(1));
+    try {
+      await proposeFromTemplates(repo.store, repo.paths);
+      expect(await review(repo, "approve")).toEqual({ state: "approved", rule_id: "fetch-get" });
+    } finally {
+      repo.store.close();
+    }
+  });
+
+  it("recipe reject closes the review, with or without a revision in its target", async () => {
+    for (const old of [false, true]) {
+      const repo = await indexed(solo(2));
+      try {
+        await proposeFromTemplates(repo.store, repo.paths);
+        if (old) asOldItem(repo);
+        rejectRule(repo.paths, "fetch-get");
+        expect(items(repo)).toMatchObject([{ status: "done" }]);
+      } finally {
+        repo.store.close();
+      }
+    }
   });
 });

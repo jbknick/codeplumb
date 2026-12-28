@@ -473,9 +473,10 @@ export function rejectRule(paths: CodePlumbPaths, ruleId: string): RejectResult 
         out.rejectedInStore = Number(r.changes);
         store.db
           .prepare(
-            "UPDATE recipe_work SET status = 'done', claimed_by = NULL WHERE repo = ? AND task = 'review' AND target LIKE ? ESCAPE '\\' AND status <> 'done'",
+            "UPDATE recipe_work SET status = 'done', claimed_by = NULL WHERE repo = ? AND task = 'review' AND (target = ? OR target LIKE ? ESCAPE '\\') AND status <> 'done'",
           )
-          .run(repo, `rule:${ruleId.replace(/[\\%_]/g, "\\$&")}@%`);
+          // Any revision, and a template review queued without one.
+          .run(repo, `rule:${ruleId}`, `rule:${ruleId.replace(/[\\%_]/g, "\\$&")}@%`);
       });
     } finally {
       store.close();

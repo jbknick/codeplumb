@@ -16,6 +16,7 @@ import honoOpenapi from "./templates/hono-openapi.json" with { type: "json" };
 import ky from "./templates/ky.json" with { type: "json" };
 import platformFetch from "./templates/platform-fetch.json" with { type: "json" };
 import tanstack from "./templates/tanstack.json" with { type: "json" };
+import { ruleTarget } from "./work.js";
 
 /**
  * Rule templates (spec section 5, "Recipe templates"): recipe data for known dependencies, so `init` can propose rules
@@ -222,7 +223,7 @@ export async function proposeFromTemplates(
         insertWork.run(
           `review:${repo}:rule:${g.id}`,
           repo,
-          `rule:${g.id}`,
+          ruleTarget(g.id, 1),
           JSON.stringify({ origin: "template", template: t.id }),
         );
         hold(raw);
