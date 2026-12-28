@@ -176,6 +176,27 @@ interface RuleRun {
   matches: MatchSite[];
 }
 
+/**
+ * The other rules `init` proposed from the same template. It gated them together (a verb rule emits nothing without the
+ * router rule), so review runs them together too.
+ */
+function templateSiblings(store: Store, row: RuleRow): unknown[] {
+  if (row.origin !== "template") return [];
+  const rows = store.db
+    .prepare(
+      `SELECT body FROM recipe_rules WHERE repo = ? AND drafted_by = ? AND rule_id <> ?
+       AND state IN ('proposed','approved') ORDER BY rowid`,
+    )
+    .all(store.repo(), row.drafted_by, row.rule_id) as { body: string }[];
+  return rows.flatMap((r) => {
+    try {
+      return [JSON.parse(r.body) as unknown];
+    } catch {
+      return [];
+    }
+  });
+}
+
 /** The recipe text with the stored rule in it, the candidate's sites and where the rule matches on the current tree. */
 function runRule(store: Store, paths: CodePlumbPaths, row: RuleRow): RuleRun {
   const existing = loadRecipe(paths.root, { layer: "working" }, { requireApproval: false }).recipe;
@@ -192,7 +213,9 @@ function runRule(store: Store, paths: CodePlumbPaths, row: RuleRow): RuleRun {
   } catch {
     // an unreadable body makes a recipe the gate rejects at `schema`
   }
-  const text = JSON.stringify({ ...shell, rules: [...keep, body] });
+  const kept = new Set<unknown>(keep.map((r) => r.id));
+  const siblings = templateSiblings(store, row).filter((r) => !kept.has(asRecord(r)?.id));
+  const text = JSON.stringify({ ...shell, rules: [...keep, ...siblings, body] });
   const stored = store.db
     .prepare(
       "SELECT rule_id FROM recipe_rules WHERE repo = ? AND state IN ('proposed','approved') AND rule_id <> ?",
@@ -373,7 +396,8 @@ export async function submitReview(
         ruleIds: [row.rule_id],
         origin: row.origin,
         candidateSites: run.candidate,
-        probeSites: run.all,
+        // `init` gates a template rule without the probe sites: a router or mount call need not be one.
+        probeSites: row.origin === "template" ? undefined : run.all,
         takenIds: run.taken,
         otherNodes: store.mainAdapterNodes().map((n) => ({
           id: n.id,

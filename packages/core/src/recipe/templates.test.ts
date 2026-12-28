@@ -507,3 +507,42 @@ describe("review of a template rule", () => {
     }
   });
 });
+
+describe("review of every template rule", () => {
+  // Together these fixtures get rules from the chi, gin, hono, drizzle, tanstack and platform-fetch templates. Their
+  // verb, mount and query rules emit nothing without the other rules of their template.
+  it.each(["go-recipes", "adapters"])(
+    "approves each rule proposed on fixtures/%s",
+    async (fixture) => {
+      const { paths, store } = await indexed(stripRecipe(readTree(join(fixtures, fixture))));
+      try {
+        const proposed = Object.values((await proposeFromTemplates(store, paths)).proposed).flat();
+        const approved: string[] = [];
+        for (;;) {
+          const item = claimRecipeWork(store, { workerId: "reviewer", role: "reviewer" });
+          if (!item) break;
+          const sample = await buildReviewSample(store, paths, item);
+          const result = await submitReview(
+            store,
+            paths,
+            item.id,
+            {
+              decision: "approve",
+              reason: "none",
+              verdicts: sample.map((s) => ({
+                site: s.id as string,
+                verdict: s.group === "unmatched" ? "correctly_unmatched" : "correct",
+              })),
+            },
+            { workerId: "reviewer" },
+          );
+          if ("state" in result && result.state === "approved") approved.push(result.rule_id);
+        }
+        expect(approved.sort()).toEqual(proposed.sort());
+      } finally {
+        store.close();
+      }
+    },
+    120_000,
+  );
+});
