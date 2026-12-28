@@ -207,7 +207,16 @@ export function skipReasonOfFile(root: string, rel: string): DiscoverySkip | und
 
 /** Every path git knows in the work tree (tracked, plus untracked and not ignored), unfiltered. */
 export function listRepoFiles(root: string): string[] {
-  const res = spawnSync("git", ["ls-files", "-z", "--cached", "--others", "--exclude-standard"], {
+  return lsFiles(root, ["--cached", "--others", "--exclude-standard"]);
+}
+
+/** Every path in git's index, unfiltered. */
+export function listTrackedFiles(root: string): string[] {
+  return lsFiles(root, ["--cached"]);
+}
+
+function lsFiles(root: string, which: readonly string[]): string[] {
+  const res = spawnSync("git", ["ls-files", "-z", ...which], {
     cwd: root,
     encoding: "utf8",
     maxBuffer: 512 * 1024 * 1024,
