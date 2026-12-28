@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { blameFix, fixedFiles, isCommentLine, isGeneratedFile, isTestFile } from "./blame.js";
 import { mapCommitsToChanges } from "./prmap.js";
-import { buildHistory, type History, type HistoryStep } from "./testkit.js";
+import { buildHistory, type CommitSpec, type History, type HistoryStep } from "./testkit.js";
 
 const made: History[] = [];
 afterEach(() => {
@@ -434,6 +434,90 @@ describe("fixedFiles and blameFix", () => {
     const keys = [...one.blame.byCommit.keys()];
     expect(keys).toEqual([...keys].sort());
     expect(keys).toHaveLength(3);
+  });
+});
+
+describe("submodules", () => {
+  const A = "a".repeat(40);
+  const B = "b".repeat(40);
+  const before: HistoryStep = {
+    label: "c1",
+    message: "Add total (#1)",
+    files: { "src/a.ts": text("x = 1;", "y = 2;") },
+    submodules: { "vendored/lib": A },
+  };
+  const source = { "src/a.ts": text("x = 1;", "y = 3;") };
+  const fixes: [string, Omit<CommitSpec, "label" | "message">][] = [
+    ["modified", { submodules: { "vendored/lib": B } }],
+    ["deleted", { submodules: { "vendored/lib": null } }],
+    ["replaced by a file", { submodules: { "vendored/lib": null }, files: { "vendored/lib": "z = 1;\n" } }],
+  ];
+
+  describe.each(fixes)("a submodule that the fix %s", (_, change) => {
+    it("is left out, and the source file is still blamed", async () => {
+      const h = history([
+        before,
+        { ...change, label: "fix", message: "fix", files: { ...source, ...change.files } },
+      ]);
+      const { files, blame } = await runFix(h, "c1", "fix");
+      expect(files.map((f) => f.path)).toEqual(["src/a.ts"]);
+      expect(blame.mode).toBe("changed");
+      expect(counts(blame.byCommit, h, ["c1"])).toEqual({ c1: { lines: 1, adjacent: 0 } });
+    });
+
+    it("leaves nothing to blame when it is the whole fix", async () => {
+      const h = history([before, { ...change, label: "fix", message: "fix" }]);
+      const { files, blame } = await runFix(h, "c1", "fix");
+      expect(files).toEqual([]);
+      expect(blame).toEqual({ mode: "none", fixed_lines: 0, blamed_lines: 0, byCommit: new Map() });
+    });
+
+    it("is left out of a working-tree run", async () => {
+      const h = history([
+        before,
+        { ...change, label: "fix", message: "fix", files: { ...source, ...change.files } },
+      ]);
+      // The fix is staged on top of the base instead of committed.
+      h.git(["reset", "-q", "--soft", h.shas.c1 as string]);
+      const set = await fixedFiles(h.dir, h.shas.c1 as string, null);
+      expect(set.files.map((f) => f.path)).toEqual(["src/a.ts"]);
+      expect((await blameFix(h.dir, set)).mode).toBe("changed");
+    });
+  });
+
+  describe("a file that the fix replaces by a submodule", () => {
+    const file: HistoryStep = {
+      label: "c1",
+      message: "Add files (#1)",
+      files: { "src/a.ts": text("x = 1;", "y = 2;"), "vendored/lib": text("one", "two") },
+    };
+    const replace = { submodules: { "vendored/lib": A } };
+
+    it("is blamed like a deleted file, next to other changes", async () => {
+      const h = history([
+        file,
+        { ...replace, label: "fix", message: "fix", files: { ...source, "vendored/lib": null } },
+      ]);
+      const { files, blame } = await runFix(h, "c1", "fix");
+      expect(files[1]).toEqual({
+        path: "vendored/lib",
+        oldPath: "vendored/lib",
+        status: "M",
+        oldRanges: [{ start: 1, count: 2 }],
+        insertions: [],
+      });
+      expect(counts(blame.byCommit, h, ["c1"])).toEqual({ c1: { lines: 3, adjacent: 0 } });
+    });
+
+    it("is blamed like a deleted file when it is the whole fix", async () => {
+      const h = history([
+        file,
+        { ...replace, label: "fix", message: "fix", files: { "vendored/lib": null } },
+      ]);
+      const { blame } = await runFix(h, "c1", "fix");
+      expect(blame.mode).toBe("changed");
+      expect(blame.blamed_lines).toBe(2);
+    });
   });
 });
 
