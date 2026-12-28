@@ -143,4 +143,29 @@ describe("rules audit tools", () => {
     expect(r.ok).toBe(false);
     expect(readFileSync(join(repo.dir, ".codeplumb/rules.json"), "utf8")).toBe("{ nope");
   });
+
+  it("rejects an id that a lint rule already has and keeps the lint rules", async () => {
+    const { repo, client } = await setup({ "CLAUDE.md": "- Never use console.log in src.\n" });
+    const lint = [{ id: "j", tool: "eslint", rule: "no-console", files: ["src/**"], message: "m" }];
+    repo.write(".codeplumb/rules.json", JSON.stringify({ version: 2, lint }));
+    const page = (await call(client, "codeplumb_rules_audit_status", { file: "CLAUDE.md" })).json as {
+      untrusted_rules: { id: string }[];
+    };
+    const propose = async (id: string) =>
+      (
+        await call(client, "codeplumb_rules_audit_submit", {
+          apply: true,
+          proposals: [
+            {
+              rule_id: page.untrusted_rules[0]?.id,
+              class: "judgment",
+              judgment: { id, files: ["src/**"], text: "x" },
+            },
+          ],
+        })
+      ).json as { rejected: { reason: string }[] };
+    expect((await propose("j")).rejected[0]?.reason).toContain("already used");
+    expect((await propose("k")).rejected).toEqual([]);
+    expect(JSON.parse(readFileSync(join(repo.dir, ".codeplumb/rules.json"), "utf8")).lint).toEqual(lint);
+  });
 });

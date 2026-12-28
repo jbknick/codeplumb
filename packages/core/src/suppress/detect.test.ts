@@ -452,6 +452,15 @@ describe("detectSuppressions: weakened rule files", () => {
     expect(whats(base, lifted, ".codeplumb/rules.json")).toContain("rules.json group boundary lifted: db");
   });
 
+  it("rules.json: a lint rule removed is weakening", () => {
+    const l = { id: "no-debug", tool: "eslint", rule: "no-debugger", files: ["**/*.ts"], message: "m" };
+    const base = rules({ version: 2, lint: [l] });
+    expect(whats(base, base, ".codeplumb/rules.json")).toEqual([]);
+    expect(whats(base, rules({ version: 2 }), ".codeplumb/rules.json")).toEqual([
+      "rules.json rule removed: no-debug",
+    ]);
+  });
+
   it("rules.json: a forbid or judgment rule removed, or checks.forbid off, is weakening", () => {
     const f = { id: "no-x", files: ["**/*.ts"], regex: "x", message: "m" };
     const j = { id: "be-kind", files: ["**/*.ts"], text: "t" };

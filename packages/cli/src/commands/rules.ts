@@ -32,6 +32,7 @@ import {
 } from "@codeplumb/core";
 import type { Command } from "commander";
 import { table } from "./lookup.js";
+import { type LintCliOptions, runRulesLint } from "./rulesLint.js";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
 
 const MODES: readonly string[] = ["off", "warn", "block"];
@@ -293,7 +294,7 @@ export function formatRuleStats(rows: readonly RuleStatsRow[]): string {
 export function runRulesStats(o: { json?: boolean }, cwd: string = process.cwd()): number {
   const paths = resolvePaths(cwd);
   const rules = load(paths.root); // a rules file that cannot be read is an error, as for the other subcommands
-  const ids = [...rules.forbid, ...rules.judgment].map((r) => r.id);
+  const ids = [...rules.forbid, ...rules.judgment, ...(rules.lint ?? [])].map((r) => r.id);
   const base = ruleStats(readCatches(paths.logsDir), ids);
   const counts = new Map<string, ForbidUses>(existingUses(paths.root, rules.forbid).map((u) => [u.rule, u]));
   const rows: RuleStatsRow[] = base.map((r) => {
@@ -397,6 +398,20 @@ export function registerRules(program: Command): void {
       } catch (err) {
         process.exitCode = fail(err);
       }
+    });
+
+  rules
+    .command("lint")
+    .description(
+      "Run the installed linters of the recorded lint rules (asks first, once per repository on each machine: a linter runs this repository's code)",
+    )
+    .option("--changed", "files that differ from HEAD, and untracked ones (the default)")
+    .option("--files <path...>", "these files")
+    .option("--rule <id>", "one lint rule of .codeplumb/rules.json")
+    .option("--verify <id>", "check the recorded examples of one lint rule")
+    .option("--json", "print JSON")
+    .action(async (opts: LintCliOptions) => {
+      process.exitCode = await runRulesLint(opts);
     });
 
   rules

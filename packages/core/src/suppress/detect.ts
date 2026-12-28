@@ -461,10 +461,10 @@ function weakenedRules(baseText: string | undefined, headText: string): Suppress
     if (g.mode === "block" && (now.mode === undefined || now.mode === "warn"))
       hits.push(`rules.json ${id} mode block -> warn`);
   }
-  // A forbid or judgment rule removed: its id is gone from the head's lists.
+  // A forbid, judgment or lint rule removed: its id is gone from the head's lists.
   const ruleIds = (v: Record<string, unknown>): Set<string> => {
     const ids = new Set<string>();
-    for (const key of ["forbid", "judgment"] as const) {
+    for (const key of ["forbid", "judgment", "lint"] as const) {
       const list = v[key];
       if (Array.isArray(list)) for (const r of list) if (isObj(r) && typeof r.id === "string") ids.add(r.id);
     }

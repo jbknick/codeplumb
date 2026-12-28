@@ -68,7 +68,10 @@ export function rulesProblem(json: unknown): string | undefined {
   if (!i) return "invalid";
   const base = `${i.path.join(".") || "(root)"}: ${i.message}`;
   const list = i.path[0];
-  if ((list !== "groups" && list !== "forbid" && list !== "judgment") || typeof i.path[1] !== "number")
+  if (
+    (list !== "groups" && list !== "forbid" && list !== "judgment" && list !== "lint") ||
+    typeof i.path[1] !== "number"
+  )
     return base;
   const entries = (json as Record<string, unknown> | null)?.[list];
   const id = Array.isArray(entries) ? (entries[i.path[1]] as { id?: unknown } | null)?.id : undefined;
@@ -125,6 +128,21 @@ export function writeRules(root: string, rules: Rules): void {
             files: j.files,
             text: j.text,
             ...(j.source === undefined ? {} : { source: j.source }),
+          })),
+        }
+      : {}),
+    ...(r.lint !== undefined && r.lint.length > 0
+      ? {
+          lint: r.lint.map((l) => ({
+            id: l.id,
+            tool: l.tool,
+            rule: l.rule,
+            files: l.files,
+            message: l.message,
+            ...(l.source === undefined ? {} : { source: l.source }),
+            ...(l.examples === undefined
+              ? {}
+              : { examples: { path: l.examples.path, bad: l.examples.bad, good: l.examples.good } }),
           })),
         }
       : {}),

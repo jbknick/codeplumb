@@ -83,7 +83,7 @@ export const RuleChecksSchema = z
   })
   .strict();
 
-/** A rule id: lowercase letters, digits and dashes. Unique across `forbid` and `judgment`. */
+/** A rule id: lowercase letters, digits and dashes. Unique across `forbid`, `judgment` and `lint`. */
 const RuleIdSchema = z.string().regex(/^[a-z0-9-]{1,64}$/);
 const FilesSchema = z.array(z.string().min(1).max(300)).min(1).max(50);
 const SourceTextSchema = z.string().max(200);
@@ -209,17 +209,56 @@ export const JudgmentRuleSchema = z
   })
   .strict();
 
+/** The linters `codeplumb rules lint` can run. */
+export const LINT_TOOLS = [
+  "eslint",
+  "biome",
+  "oxlint",
+  "ruff",
+  "golangci-lint",
+  "clippy",
+  "clj-kondo",
+] as const;
+export type LintTool = (typeof LINT_TOOLS)[number];
+
+/** A repo-relative path with no `..` segment. */
+const ExamplePathSchema = z
+  .string()
+  .min(1)
+  .max(300)
+  .refine((p) => !/^(?:\/|\\|[A-Za-z]:)|(?:^|[\\/])\.\.(?:[\\/]|$)|\0/.test(p), "must be repo-relative");
+const ExampleCodeSchema = z.string().min(1).max(2000);
+
+/** A rule of an installed linter that enforces an instruction; only `codeplumb rules lint` runs it. */
+export const LintRuleSchema = z
+  .object({
+    id: RuleIdSchema,
+    tool: z.enum(LINT_TOOLS),
+    /** The linter's own rule name. */
+    rule: z.string().regex(/^[A-Za-z0-9@/_.:-]{1,120}$/),
+    files: FilesSchema,
+    message: z.string().min(1).max(200),
+    source: SourceTextSchema.optional(),
+    examples: z
+      .object({ path: ExamplePathSchema, bad: ExampleCodeSchema, good: ExampleCodeSchema })
+      .strict()
+      .optional(),
+  })
+  .strict();
+
+const LintField = z.array(LintRuleSchema).max(200).optional();
 const ForbidField = z.array(ForbidRuleSchema).max(200).default([]);
 const JudgmentField = z.array(JudgmentRuleSchema).max(200).default([]);
 
 function uniqueRuleIds(
-  r: { forbid: { id: string }[]; judgment: { id: string }[] },
+  r: { forbid: { id: string }[]; judgment: { id: string }[]; lint?: { id: string }[] | undefined },
   ctx: z.RefinementCtx,
 ): void {
   const seen = new Set<string>();
   const lists = [
     ["forbid", r.forbid],
     ["judgment", r.judgment],
+    ["lint", r.lint ?? []],
   ] as const;
   for (const [key, list] of lists)
     list.forEach((x, i) => {
@@ -237,11 +276,14 @@ export const RulesV1Schema = z
     groups: GroupsField,
     forbid: ForbidField,
     judgment: JudgmentField,
+    lint: LintField,
     checks: V1_CHECKS.default({ cycles: "warn", duplicates: "warn", suppressions: "warn", forbid: "warn" }),
   })
   .strict()
   .superRefine((r, ctx) => {
     uniqueRuleIds(r, ctx);
+    if ((r.lint?.length ?? 0) > 0)
+      ctx.addIssue({ code: "custom", path: ["lint"], message: "needs version 2" });
     r.groups.forEach((g, i) => {
       if (g.mode !== undefined) {
         ctx.addIssue({ code: "custom", path: ["groups", i, "mode"], message: "needs version 2" });
@@ -261,6 +303,7 @@ export const RulesV2Schema = z
     groups: GroupsField,
     forbid: ForbidField,
     judgment: JudgmentField,
+    lint: LintField,
     /** The size check's limits (needs `checks.size: warn` to do anything). */
     size: SizeLimitsSchema.optional(),
     checks: RuleChecksSchema.default({
@@ -280,11 +323,14 @@ export type RuleGroup = z.output<typeof RuleGroupSchema>;
 export type RuleChecks = z.output<typeof RuleChecksSchema>;
 export type ForbidRule = z.output<typeof ForbidRuleSchema>;
 export type JudgmentRule = z.output<typeof JudgmentRuleSchema>;
+export type LintRule = z.output<typeof LintRuleSchema>;
 export interface Rules {
   version: 1 | 2;
   groups: RuleGroup[];
   forbid: ForbidRule[];
   judgment: JudgmentRule[];
+  /** Version 2 only: rules of installed linters. */
+  lint?: LintRule[] | undefined;
   /** Version 2 only: limits of the size check. */
   size?: SizeLimits;
   checks: RuleChecks;
@@ -307,6 +353,7 @@ export function needsV2(rules: Rules): boolean {
     rules.checks.crossings !== "warn" ||
     rules.checks.size === "warn" ||
     rules.size !== undefined ||
+    (rules.lint?.length ?? 0) > 0 ||
     rules.groups.some((g) => g.mode !== undefined) ||
     rules.forbid.some((f) => f.use !== undefined || f.imports !== undefined || f.pattern !== undefined)
   );

@@ -2,7 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { loadRules, rulesPath, writeRules } from "./load.js";
+import { loadRules, rulesPath, rulesProblem, writeRules } from "./load.js";
 import { setRuleMode } from "./modes.js";
 import { emptyRules, type Rules } from "./schema.js";
 
@@ -109,3 +109,36 @@ function loadGroups(): Rules["groups"] {
   put({ version: 1, groups: [group] });
   return loadRules(root).rules.groups;
 }
+
+describe("lint rules", () => {
+  const lint = [
+    {
+      id: "no-debug",
+      tool: "eslint" as const,
+      rule: "no-debugger",
+      files: ["src/**"],
+      message: "m",
+      examples: { path: "src/a.ts", bad: "debugger;", good: "1;" },
+    },
+  ];
+
+  it("need version 2, are written only when not empty, and survive a round trip", () => {
+    expect(rulesProblem({ version: 1, lint })).toContain("lint: needs version 2");
+    writeRules(root, { ...emptyRules(), lint: [] });
+    expect(fs.readFileSync(rulesPath(root), "utf8")).not.toContain("lint");
+    writeRules(root, { ...emptyRules(), lint });
+    expect(loadRules(root).rules).toMatchObject({ version: 2, lint });
+  });
+
+  it("share one id space, name a known tool and keep the example inside the repository", () => {
+    const judgment = [{ id: "no-debug", files: ["**"], text: "t" }];
+    expect(rulesProblem({ version: 2, judgment, lint })).toContain("duplicate rule id (rule no-debug)");
+    for (const bad of [
+      { tool: "pmd" },
+      { rule: "a b" },
+      { examples: { path: "../x.ts", bad: "a", good: "b" } },
+      { examples: { path: "/x.ts", bad: "a", good: "b" } },
+    ])
+      expect(rulesProblem({ version: 2, lint: [{ ...lint[0], ...bad }] })).toBeDefined();
+  });
+});
