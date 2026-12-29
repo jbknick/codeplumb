@@ -99,7 +99,14 @@ describe("codeplumb rules lint consent", () => {
     expect(await lint({}, person("y", false))).toBe(2);
     expect(asked).toEqual([]);
     expect(err).toContain("nothing was run");
+    expect(err).toContain("codeplumb rules lint --allow");
+    expect(err).toContain("Do not answer for them");
     nothingRan();
+  });
+
+  it("says that the MCP server runs linters outside the agent's sandbox", async () => {
+    await lint({}, person("n"));
+    expect(asked[0]).toContain("outside your agent's sandbox and command approvals");
   });
 
   it("is non-interactive when stdin is not a terminal", async () => {
@@ -117,6 +124,25 @@ describe("codeplumb rules lint consent", () => {
   it.each(["", "n", "no", "yess", "sure"])("runs nothing when the answer is %j", async (answer) => {
     expect(await lint({}, person(answer))).toBe(2);
     expect(asked).toHaveLength(1);
+    nothingRan();
+  });
+
+  it("--allow asks with no lint rule recorded, stores only a typed yes and lints nothing", async () => {
+    put(".codeplumb/rules.json", JSON.stringify({ version: 2 }));
+    expect(await lint({ allow: true }, person("y", false))).toBe(2);
+    expect(await lint({ allow: true }, person("n"))).toBe(2);
+    nothingRan();
+    expect(await lint({ allow: true })).toBe(0);
+    expect(asked.at(-1)).toContain("node_modules/.bin/eslint");
+    expect(asked.at(-1)).toMatch(/^Nothing runs now\./);
+    expect(asked.at(-1)).not.toContain("about to run");
+    expect(fs.existsSync(lintConsentPath())).toBe(true);
+    expect(fs.existsSync(ran)).toBe(false);
+  });
+
+  it("takes --allow alone", async () => {
+    expect(await lint({ allow: true, changed: true })).toBe(2);
+    expect(err).toContain("--allow goes alone");
     nothingRan();
   });
 

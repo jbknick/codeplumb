@@ -12,6 +12,7 @@ import {
   hasLintConsent,
   type LintRule,
   lintConsentPath,
+  linterInventory,
   loadRules,
   plainText,
   planLint,
@@ -33,6 +34,8 @@ export interface LintCliOptions {
   rule?: string;
   verify?: string;
   json?: boolean;
+  /** Only ask for the yes: nothing is linted. */
+  allow?: boolean;
 }
 
 export interface LintPrompt {
@@ -72,11 +75,12 @@ async function allowed(
   root: string,
   linters: readonly { tool: string; binary: string }[],
   prompt: LintPrompt,
+  heading = "CodePlumb is about to run linters in this repository:",
 ): Promise<boolean> {
   if (hasLintConsent(root)) return true;
   if (!prompt.interactive) {
     note(
-      `nothing was run. A linter and its config are code of this repository, so CodePlumb asks once per repository on each machine before running one, and only a yes typed at a terminal counts. Run "codeplumb rules lint" in a terminal in ${clean(root)} to answer.`,
+      `nothing was run. A linter and its config are code of this repository, so CodePlumb asks once per repository on each machine before running one, and only a yes typed at a terminal counts. Ask the user to run "codeplumb rules lint --allow" in a terminal in ${clean(root)} and to answer it themselves. Do not answer for them, and do not run the linter another way.`,
     );
     return false;
   }
@@ -87,9 +91,10 @@ async function allowed(
     );
   const answer = await prompt.ask(
     [
-      "CodePlumb is about to run linters in this repository:",
+      heading,
       ...lines,
       "A linter and its config are code of the repository. They run with your permissions and environment.",
+      "An agent can also start them through CodePlumb's MCP server, outside your agent's sandbox and command approvals.",
       "A yes covers every later run in this folder without asking, also one started by an agent or a script; other linters than those listed; and any code that a pull, a branch or a checked-out pull request brings in. Allow it only for a repository you trust.",
       `Allow CodePlumb to run linters in ${clean(root)} on this machine? [y/N] `,
     ].join("\n"),
@@ -165,8 +170,30 @@ async function verify(root: string, rule: LintRule, json: boolean, prompt: LintP
   return result.status === "failed" || result.status === "not_enabled" ? LINT_FINDINGS : LINT_NOT_RUN;
 }
 
+/** `--allow`: the question of a first run, before any lint rule is recorded. Starts nothing. */
+async function allow(root: string, prompt: LintPrompt): Promise<number> {
+  const linters = linterInventory(root).linters.flatMap((l) =>
+    l.runnable && l.binary !== undefined ? [{ tool: l.tool, binary: path.resolve(root, l.binary) }] : [],
+  );
+  if (linters.length === 0) {
+    note("no linter that CodePlumb can run is installed here, so there is nothing to allow.");
+    return LINT_NOT_RUN;
+  }
+  const heading =
+    "Nothing runs now. CodePlumb asks whether it may run these linters in this repository later:";
+  if (!(await allowed(root, linters, prompt, heading))) return LINT_NOT_RUN;
+  note(`linters may run in ${clean(root)}; nothing was run now.`);
+  return LINT_CLEAN;
+}
+
 async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise<number> {
   const root = resolvePaths(cwd).root;
+  if (o.allow === true) {
+    const { allow: _allow, ...others } = o;
+    if (Object.values(others).some((v) => v !== undefined && v !== false))
+      throw new Error("--allow goes alone");
+    return allow(root, prompt);
+  }
   const { rules, errors } = loadRules(root);
   if (errors[0] !== undefined) throw new Error(errors[0]);
   const all = rules.lint ?? [];
