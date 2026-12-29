@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import { BUILTIN_EXCLUDES, matchesAny } from "../config/index.js";
 import { isSensitive } from "../discover/index.js";
+import { loadIgnores } from "../ignore/load.js";
 
 /** Instruction files over this size are not read. */
 export const AUDIT_MAX_FILE_BYTES = 256 * 1024;
@@ -155,8 +157,11 @@ export function readInstructionFiles(root: string): InstructionFile[] {
     out.push({ path: rel, text: r.text });
     return r;
   };
+  const ignoreGlobs = loadIgnores(root).ignores.entries.map((e) => e.glob);
+  const isIgnoredPath = (rel: string): boolean =>
+    matchesAny(BUILTIN_EXCLUDES, rel) || (ignoreGlobs.length > 0 && matchesAny(ignoreGlobs, rel));
   const imports: { dir: string; ref: string }[] = [];
-  for (const rel of tracked(root).filter(isInstructionPath)) {
+  for (const rel of tracked(root).filter((p) => isInstructionPath(p) && !isIgnoredPath(p))) {
     const r = add(rel, path.join(root, rel));
     if (r) for (const ref of importLines(r.text)) imports.push({ dir: path.posix.dirname(rel), ref });
   }
@@ -169,7 +174,9 @@ export function readInstructionFiles(root: string): InstructionFile[] {
       const lexical = path.relative(path.resolve(root), abs).split(path.sep).join("/");
       const inRoot =
         lexical !== "" && lexical !== ".." && !lexical.startsWith("../") && !path.isAbsolute(lexical);
-      add(inRoot ? lexical : rel, abs);
+      const chosen = inRoot ? lexical : rel;
+      if (isIgnoredPath(chosen)) break;
+      add(chosen, abs);
       break;
     }
   }
@@ -348,16 +355,34 @@ function collapseSlashes(t: string): string {
   return out;
 }
 
+const GIT_REF_RE = /^(?:origin|upstream|remotes)\/|^refs\/|^HEAD(?:[~^]|$)/;
+const PLACEHOLDER_RE = /(?:^|\/)(?:NN-|XX|YYYY|your-|my-|path\/to\/|foo\/bar(?:\/|$))|\.\.\./;
+const GENERATED_PREFIX_RE = /^(?:node_modules|dist|build|out|\.next|\.turbo|coverage)(?:\/|$)/;
+const DOCKER_REGISTRY_RE = /^(?:ghcr\.io|docker\.io|gcr\.io|quay\.io)\//;
+const LINE_SUFFIX_RE = /^\d+(?::\d+)?$/;
+
 function refPath(token: string): string | undefined {
   if (/[\s*?{}<>$|;&()[\]\\"'=]/.test(token) || token.includes("://")) return undefined;
   if (/^[-@~#]/.test(token) || token.startsWith("/")) return undefined;
   let t = token.replace(/^\.\//, "");
+  if (DOCKER_REGISTRY_RE.test(t)) return undefined;
+  const colon = t.indexOf(":");
+  if (colon >= 0) {
+    const after = t.slice(colon + 1);
+    const hash = after.indexOf("#");
+    const suffix = hash >= 0 ? after.slice(0, hash) : after;
+    // Reject non-numeric `:` suffixes like `node:fs` or Docker tags (`postgres:16-alpine`).
+    if (!LINE_SUFFIX_RE.test(suffix)) return undefined;
+  }
   const cut = t.search(/[#:]/);
   if (cut >= 0) t = t.slice(0, cut);
   let end = t.length;
   while (end > 0 && t[end - 1] === "/") end--;
   t = t.slice(0, end);
   if (t === "" || t.includes("..")) return undefined;
+  // Bare extensions like `.d.ts`, `.html`, `.jsx` have no basename or slash.
+  if (t.startsWith(".") && !t.includes("/")) return undefined;
+  if (GIT_REF_RE.test(t) || PLACEHOLDER_RE.test(t)) return undefined;
   const ext = /\.([A-Za-z0-9]+)$/.exec(t)?.[1];
   if (!t.includes("/") && !(ext !== undefined && KNOWN_EXT.has(ext.toLowerCase()))) return undefined;
   return collapseSlashes(t);
@@ -389,17 +414,80 @@ function scriptTokens(text: string): string[] {
   return out;
 }
 
+function collectPackagesAndDirs(
+  root: string,
+  files: readonly string[],
+): {
+  knownPackages: Set<string>;
+  pkgDirs: string[];
+} {
+  const knownPackages = new Set<string>();
+  const dirSet = new Set<string>();
+  for (const f of files) {
+    const base = path.posix.basename(f);
+    if (base === "package.json" || base === "Cargo.toml" || base === "go.mod" || base === "pyproject.toml") {
+      const dir = path.posix.dirname(f);
+      if (dir !== ".") dirSet.add(dir);
+    }
+    if (base === "package.json") {
+      try {
+        const pkg = JSON.parse(fs.readFileSync(path.join(root, f), "utf8")) as Record<string, unknown>;
+        if (typeof pkg.name === "string" && pkg.name !== "") knownPackages.add(pkg.name);
+        for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
+          const deps = pkg[field];
+          if (deps && typeof deps === "object") {
+            for (const name of Object.keys(deps as Record<string, unknown>)) knownPackages.add(name);
+          }
+        }
+      } catch {
+        // unreadable package.json
+      }
+    }
+  }
+  return { knownPackages, pkgDirs: [...dirSet].sort() };
+}
+
+function isKnownPackageRef(ref: string, knownPackages: Set<string>): boolean {
+  if (knownPackages.has(ref)) return true;
+  const slash = ref.indexOf("/");
+  if (slash > 0) {
+    const first = ref.slice(0, slash);
+    if (knownPackages.has(first)) return true;
+  }
+  return false;
+}
+
+function gitIgnoredSet(root: string, candidates: readonly string[]): Set<string> {
+  if (candidates.length === 0) return new Set();
+  const r = spawnSync("git", ["-c", "core.quotepath=off", "check-ignore", "--stdin", "-z"], {
+    cwd: root,
+    input: `${candidates.join("\0")}\0`,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "ignore"],
+  });
+  if (r.error || (r.status !== 0 && r.status !== 1)) return new Set();
+  return new Set(r.stdout.split("\0").filter((s) => s !== ""));
+}
+
 /**
  * Stale references in the candidates: a backticked token with a `/` or a known source or doc extension that is neither
- * a tracked file, an existing file or a directory (resolved against the repo root, then the file's directory), and a
+ * a tracked file, an existing file or a directory (resolved against the repo root, the file's directory and its
+ * ancestors, or a workspace/package directory), nor a declared package specifier, nor a gitignored/generated path; and a
  * `pnpm <x>` or `npm run <x>` whose script the nearest package.json lacks (a binary in `node_modules/.bin` counts as
- * present). Wildcards, URLs, scoped package names and tokens with spaces are never flagged. Never throws.
+ * present). Wildcards, URLs, scoped package names, bare extensions, git refs, placeholders and tokens with spaces are
+ * never flagged. Never throws.
  */
 export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleRef[] {
-  const files = new Set(tracked(root));
+  const trackedList = tracked(root);
+  const files = new Set(trackedList);
+  const basenames = new Set<string>();
   const dirs = new Set<string>();
-  for (const f of files)
+  for (const f of trackedList) {
+    basenames.add(path.posix.basename(f));
     for (let d = path.posix.dirname(f); d !== "." && !dirs.has(d); d = path.posix.dirname(d)) dirs.add(d);
+  }
+  const { knownPackages, pkgDirs } = collectPackagesAndDirs(root, trackedList);
   const exists = (rel: string): boolean => {
     if (files.has(rel) || dirs.has(rel)) return true;
     try {
@@ -409,6 +497,19 @@ export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleR
       return false;
     }
   };
+  const existsAnywhere = (ref: string, fileDir: string): boolean => {
+    if (exists(ref)) return true;
+    if (!ref.includes("/") && basenames.has(ref)) return true;
+    let cur = fileDir;
+    while (cur !== "." && cur !== "") {
+      if (exists(path.posix.join(cur, ref))) return true;
+      cur = path.posix.dirname(cur);
+    }
+    for (const pkgDir of pkgDirs) {
+      if (exists(path.posix.join(pkgDir, ref))) return true;
+    }
+    return false;
+  };
   const out: StaleRef[] = [];
   const seen = new Set<string>();
   const push = (ruleId: string, ref: string, kind: StaleRef["kind"]): void => {
@@ -417,17 +518,30 @@ export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleR
     seen.add(key);
     out.push({ ruleId, untrusted_ref: ref.slice(0, 200), kind });
   };
+  const missingByRule = new Map<string, string[]>();
+  const allMissing = new Set<string>();
   for (const r of rules) {
     const dir = path.posix.dirname(r.path);
+    const list: string[] = [];
     for (const m of r.text.matchAll(/`([^`\n]+)`/g)) {
       const ref = refPath(m[1] ?? "");
       if (ref === undefined) continue;
-      if (exists(ref) || (dir !== "." && exists(path.posix.join(dir, ref)))) continue;
-      push(r.id, ref, "path");
+      if (GENERATED_PREFIX_RE.test(ref)) continue;
+      if (isKnownPackageRef(ref, knownPackages)) continue;
+      if (existsAnywhere(ref, dir)) continue;
+      list.push(ref);
+      allMissing.add(ref);
+    }
+    if (list.length > 0) missingByRule.set(r.id, list);
+  }
+  const ignored = gitIgnoredSet(root, [...allMissing]);
+  for (const r of rules) {
+    for (const ref of missingByRule.get(r.id) ?? []) {
+      if (!ignored.has(ref)) push(r.id, ref, "path");
     }
     const wanted = scriptTokens(r.text);
     if (wanted.length === 0) continue;
-    const scripts = scriptsOf(root, dir);
+    const scripts = scriptsOf(root, path.posix.dirname(r.path));
     if (scripts === undefined) continue;
     for (const s of wanted) {
       if (scripts.names.has(s)) continue;

@@ -49,6 +49,8 @@ export interface ReviewDiff {
   files: ReviewFile[];
   changes: SymbolChange[];
   importChanges: { path: string; added: string[]; removed: string[] }[];
+  /** Per modified/renamed file path: names re-exported from another module at `head`, and whether `export *` is present. */
+  reExportedAtHead?: Record<string, { names: string[]; star: boolean }>;
 }
 
 const GIT_MAX_BUFFER = 512 * 1024 * 1024;
@@ -125,9 +127,11 @@ interface Sym extends SymbolSide {
 interface Side {
   symbols: Sym[];
   imports: Set<string>;
+  reExports: Set<string>;
+  hasStarReExport: boolean;
 }
 
-const EMPTY: Side = { symbols: [], imports: new Set() };
+const EMPTY: Side = { symbols: [], imports: new Set(), reExports: new Set(), hasStarReExport: false };
 
 /** Converts blob text to a `Side`, or undefined when it exceeds `MAX_FILE_BYTES`. */
 function sideOfText(repo: string, path: string, text: string | undefined): Side | undefined {
@@ -174,7 +178,14 @@ function sideOfSource(repo: string, path: string, source: string): Side {
       loc: s.loc,
     };
   });
-  return { symbols, imports: new Set(parsed.imports.map((i) => i.specifier)) };
+  const reExports = new Set<string>();
+  let hasStarReExport = false;
+  for (const e of parsed.exports) {
+    if (e.fromSpecifier === undefined) continue;
+    if (e.star) hasStarReExport = true;
+    else if (e.exported !== "") reExports.add(e.exported);
+  }
+  return { symbols, imports: new Set(parsed.imports.map((i) => i.specifier)), reExports, hasStarReExport };
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -444,6 +455,7 @@ async function compareSides(paths: CodePlumbPaths, src: SideSource): Promise<Rev
   const before = new Map<string, Sym>();
   const after = new Map<string, Sym>();
   const importChanges: ReviewDiff["importChanges"] = [];
+  const reExportedAtHead: Record<string, { names: string[]; star: boolean }> = {};
   /** Renamed files: old path -> new path, for pairing leftover symbols by name. */
   const renamed = new Map<string, string>();
 
@@ -477,6 +489,9 @@ async function compareSides(paths: CodePlumbPaths, src: SideSource): Promise<Rev
     if (f.status === "R") renamed.set(f.oldPath as string, f.newPath as string);
     for (const s of b.symbols) before.set(s.id, s);
     for (const s of a.symbols) after.set(s.id, s);
+    if (f.status !== "D" && (a.reExports.size > 0 || a.hasStarReExport)) {
+      reExportedAtHead[path] = { names: [...a.reExports].sort(cmp), star: a.hasStarReExport };
+    }
     const added = [...a.imports].filter((x) => !b.imports.has(x)).sort(cmp);
     const removed = [...b.imports].filter((x) => !a.imports.has(x)).sort(cmp);
     if (added.length > 0 || removed.length > 0) importChanges.push({ path, added, removed });
@@ -534,7 +549,15 @@ async function compareSides(paths: CodePlumbPaths, src: SideSource): Promise<Rev
   );
   files.sort((x, y) => cmp(x.path, y.path));
   importChanges.sort((x, y) => cmp(x.path, y.path));
-  return { base, head, mergeBase, files, changes, importChanges };
+  return {
+    base,
+    head,
+    mergeBase,
+    files,
+    changes,
+    importChanges,
+    ...(Object.keys(reExportedAtHead).length > 0 ? { reExportedAtHead } : {}),
+  };
 }
 
 /**

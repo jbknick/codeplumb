@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { checkImports } from "../advice/imports.js";
 import { findDuplicates } from "../dup/engine.js";
 import { isSymId, pathOfFileId } from "../ids.js";
@@ -78,6 +80,8 @@ export interface ImpactOptions {
   reachable?: boolean;
   /** Node cap of the walk to the end (default `REACHABLE_NODE_CAP`); a test can lower it. */
   reachableCap?: number;
+  /** Optional filter for removed-export warnings: returns the subset of base users still using `change` at `head`. */
+  verifyRemovedExport?: (change: SymbolChange, users: string[], pathOf: (id: string) => string) => string[];
 }
 
 /**
@@ -197,11 +201,16 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
   const exportedNow = (c: SymbolChange): boolean =>
     (c.after?.exported ?? false) || (c.before?.exported ?? false);
 
-  const removedStillUsed = sources.filter(
-    (c) => c.kind === "removed" && (c.before?.exported ?? false) && (directBy.get(c)?.size ?? 0) > 0,
-  );
-  for (const c of removedStillUsed) {
-    const users = [...(directBy.get(c)?.keys() ?? [])].sort(cmp);
+  const removedStillUsed: { change: SymbolChange; users: string[] }[] = [];
+  for (const c of sources) {
+    if (c.kind !== "removed" || !(c.before?.exported ?? false)) continue;
+    const rawUsers = [...(directBy.get(c)?.keys() ?? [])].sort(cmp);
+    if (rawUsers.length === 0) continue;
+    const users = opts.verifyRemovedExport
+      ? opts.verifyRemovedExport(c, rawUsers, (id) => g.pathOf(id))
+      : rawUsers;
+    if (users.length === 0) continue;
+    removedStillUsed.push({ change: c, users });
     notes.push(`Removed export ${c.id} is still used by ${users.length} node(s): ${list(users)}.`);
   }
 
@@ -262,43 +271,92 @@ export async function reviewImpact(
   diff: ReviewDiff,
   opts: ImpactOptions = {},
 ): Promise<Impact> {
-  const impact = computeImpact(store, diff.changes, { files: diff.files.map((f) => f.path), ...opts });
-  const extra: string[] = [];
-
+  const fileStatus = new Map(diff.files.map((f) => [f.path, f.status]));
   const addedSpecs = new Map(diff.importChanges.map((c) => [c.path, new Set(c.added)]));
   const needPaths = new Set<string>();
-  for (const f of diff.files) {
-    if (f.status === "D") continue;
-    const specs = addedSpecs.get(f.path);
-    if (specs && specs.size > 0) needPaths.add(f.path);
-  }
-  for (const c of diff.changes) {
-    if (c.kind === "added" && c.after && FUNCTION_LIKE.has(c.after.kind)) needPaths.add(c.after.path);
+  if (diff.head !== "working-tree") {
+    for (const f of diff.files) {
+      if (f.status === "D") continue;
+      const specs = addedSpecs.get(f.path);
+      if (specs && specs.size > 0) needPaths.add(f.path);
+    }
+    for (const c of diff.changes) {
+      if (c.kind === "added" && c.after && FUNCTION_LIKE.has(c.after.kind)) needPaths.add(c.after.path);
+    }
   }
   const headSpecs = [...needPaths].map((p) => `${diff.head}:${p}`);
   const headBlobs =
     headSpecs.length > 0 ? readBlobs(paths.root, headSpecs) : new Map<string, string | undefined>();
-  const readHeadBlob = (p: string): string | undefined => {
-    const spec = `${diff.head}:${p}`;
-    return headBlobs.has(spec) ? headBlobs.get(spec) : readBlobText(paths.root, diff.head, p);
+  const readHeadBlob = (filePath: string): string | undefined => {
+    if (diff.head === "working-tree") {
+      try {
+        return readFileSync(join(paths.root, filePath), "utf8");
+      } catch {
+        return undefined;
+      }
+    }
+    const spec = `${diff.head}:${filePath}`;
+    return headBlobs.has(spec) ? headBlobs.get(spec) : readBlobText(paths.root, diff.head, filePath);
   };
   const parsedCache = new Map<string, { source: string; parsed: ReturnType<typeof parseFile> } | null>();
-  const getParsedHead = (path: string) => {
-    if (!parsedCache.has(path)) {
-      const source = readHeadBlob(path);
+  const getHeadParsed = (filePath: string) => {
+    if (!parsedCache.has(filePath)) {
+      const source = readHeadBlob(filePath);
       parsedCache.set(
-        path,
-        source === undefined ? null : { source, parsed: parseFile(paths.repo, path, source) },
+        filePath,
+        source === undefined ? null : { source, parsed: parseFile(paths.repo, filePath, source) },
       );
     }
-    return parsedCache.get(path) ?? null;
+    return parsedCache.get(filePath) ?? null;
   };
+  const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const verifyRemovedExport =
+    opts.verifyRemovedExport ??
+    ((change: SymbolChange, users: string[], pathOf: (id: string) => string): string[] => {
+      const beforePath = change.before?.path;
+      const hash = change.id.lastIndexOf("#");
+      const symName = hash >= 0 ? change.id.slice(hash + 1) : change.id;
+      if (beforePath !== undefined) {
+        const reExp = diff.reExportedAtHead?.[beforePath];
+        if (reExp && (reExp.star || reExp.names.includes(symName))) return [];
+      }
+      const nameRe = new RegExp(`\\b${escapeRe(symName)}\\b`);
+      const kept: string[] = [];
+      for (const u of users) {
+        const uPath = pathOf(u);
+        const status = fileStatus.get(uPath);
+        if (status === "D") continue;
+        if (status === "M" || status === "R") {
+          const entry = getHeadParsed(uPath);
+          if (entry) {
+            const stillNamedImported = entry.parsed.imports.some((imp) => imp.imported === symName);
+            const stillStarUsed =
+              entry.parsed.imports.some((imp) => imp.imported === "*") && nameRe.test(entry.source);
+            const stillReExported = entry.parsed.exports.some(
+              (ex) =>
+                ex.fromSpecifier !== undefined &&
+                (ex.star || ex.local === symName || ex.exported === symName),
+            );
+            if (!stillNamedImported && !stillStarUsed && !stillReExported) continue;
+          }
+        }
+        kept.push(u);
+      }
+      return kept;
+    });
+
+  const impact = computeImpact(store, diff.changes, {
+    files: diff.files.map((f) => f.path),
+    ...opts,
+    verifyRemovedExport,
+  });
+  const extra: string[] = [];
 
   for (const f of diff.files) {
     if (f.status === "D") continue;
     const specs = addedSpecs.get(f.path);
     if (!specs || specs.size === 0) continue;
-    const entry = getParsedHead(f.path);
+    const entry = getHeadParsed(f.path);
     if (!entry) continue;
     for (const finding of checkImports(store, f.path, entry.parsed)) {
       if (finding.kind === "undeclared" && specs.has(finding.specifier)) {
@@ -310,7 +368,7 @@ export async function reviewImpact(
   for (const c of diff.changes) {
     if (c.kind !== "added" || !c.after || !FUNCTION_LIKE.has(c.after.kind)) continue;
     const path = c.after.path;
-    const entry = getParsedHead(path);
+    const entry = getHeadParsed(path);
     const body = entry?.parsed.bodies.get(c.after.id);
     if (!entry || !body) continue;
     const cands = await findDuplicates(

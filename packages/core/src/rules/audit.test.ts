@@ -157,6 +157,36 @@ describe("staleRefs", () => {
     expect(out[0]?.ruleId).toBe(rules[0]?.id);
   });
 
+  it("skips package specifiers, bare extensions, git refs, placeholders, package-relative paths, basenames, and gitignored paths", () => {
+    const dir = repo({
+      ".gitignore": ".cache/\ngenerated/\n",
+      ".codeplumb/ignore.json": JSON.stringify({
+        version: 1,
+        entries: [{ glob: ".agents/**", kind: "vendored", reason: "agent skills", source: "user" }],
+      }),
+      ".agents/AGENTS.md": "- See `missing/in-ignored.ts`.\n",
+      "package.json": JSON.stringify({
+        dependencies: { next: "15.0.0", "lucide-react": "1.0.0" },
+      }),
+      "packages/studio/package.json": JSON.stringify({ name: "@acme/studio" }),
+      "packages/studio/src/app.ts": "",
+      "src/index.js": "",
+      "AGENTS.md": "- ok\n",
+    });
+    // Ensure ignored files are filtered out by readInstructionFiles.
+    expect(readInstructionFiles(dir).map((f) => f.path)).toEqual(["AGENTS.md"]);
+
+    const text = [
+      "Ignore `next/dynamic`, `lucide-react/dist/esm/icons/check`, `.d.ts`, `.html`, `.jsx`,",
+      "`origin/main`, `origin/master`, `NN-topic.ts`, `path/to/file.ts`, `node_modules/.cache/check`,",
+      "`.cache/output.json`, `generated/types.ts`, `ghcr.io/org/app:latest`, `node:fs`,",
+      "`src/app.ts`, `index.js`, and flag `src/deleted-module.ts`.",
+    ].join(" ");
+    const rules = splitRules({ path: "AGENTS.md", text: `- ${text}\n` });
+    const out = staleRefs(dir, rules);
+    expect(out.map((s) => [s.kind, s.untrusted_ref])).toEqual([["path", "src/deleted-module.ts"]]);
+  });
+
   describe("linear-time scanning (CodeQL polynomial regex alerts)", () => {
     const N = 50_000;
     const file = (text: string) => ({ path: "AGENTS.md", text });

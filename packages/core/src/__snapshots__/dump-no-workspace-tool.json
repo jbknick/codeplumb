@@ -186,7 +186,10 @@
       "evidence": [
         "server/src/main.ts:1"
       ],
-      "fileId": "file:no-workspace-tool:server/src/main.ts"
+      "fileId": "file:no-workspace-tool:server/src/main.ts",
+      "names": [
+        "greet"
+      ]
     },
     {
       "src": "file:no-workspace-tool:server/src/main.ts",
@@ -251,7 +254,10 @@
       "evidence": [
         "web/src/page.ts:1"
       ],
-      "fileId": "file:no-workspace-tool:web/src/page.ts"
+      "fileId": "file:no-workspace-tool:web/src/page.ts",
+      "names": [
+        "greet"
+      ]
     },
     {
       "src": "file:no-workspace-tool:web/src/page.ts",

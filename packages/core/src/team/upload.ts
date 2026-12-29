@@ -35,6 +35,7 @@ import { type ReviewDiff, reviewDiff, reviewWorkingTree } from "../review/diff.j
 import { computeImpact } from "../review/impact.js";
 import { loadRules } from "../rules/load.js";
 import { existingUses } from "../rules/stats.js";
+import { existingScipFiles } from "../scip/index.js";
 import { openStore, type Store } from "../store/index.js";
 import { hasHiddenText } from "../text/untrusted.js";
 import type { SymbolKind } from "../types.js";
@@ -366,14 +367,22 @@ export async function withHeadStore<T>(
     };
     ensureDataDir(tmpPaths);
     if (fs.existsSync(paths.configPath)) fs.copyFileSync(paths.configPath, tmpPaths.configPath);
-    // Precise mode: the SCIP file is the user's, found from the user's checkout; the temp checkout is fresh, so file
-    // times say nothing about it.
-    const precise = loadConfig(tmpPaths).precise?.scip;
+    // Precise mode: use configured `precise.scip` files, or reuse any SCIP indexes already built in the user's
+    // data directory so the uploaded snapshot and health metrics match the local index without spawning an indexer.
+    // The temp checkout is fresh, so file times say nothing about the SCIP files.
+    const cfg = loadConfig(tmpPaths);
+    const precise = cfg.precise?.scip;
+    const scip =
+      precise !== undefined
+        ? [precise].flat().map((f) => path.resolve(paths.root, f))
+        : cfg.precise?.mode !== "off" && process.env.CODEPLUMB_PRECISE !== "off"
+          ? existingScipFiles(paths.dataDir, paths.repo)
+          : [];
     const index = await indexRepo(tmpPaths, {
       layer: "main",
       runIndexers: false,
       scipIgnoreMtime: true,
-      ...(precise === undefined ? {} : { scip: [precise].flat().map((f) => path.resolve(paths.root, f)) }),
+      ...(scip.length === 0 ? {} : { scip }),
     });
     const store = openStore(tmpPaths.dbPath, { overlayPath: tmpPaths.overlayPath, repo: tmpPaths.repo });
     try {
