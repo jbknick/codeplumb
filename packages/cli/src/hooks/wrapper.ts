@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { type CodePlumbPaths, resolvePaths } from "@codeplumb/core";
+import {
+  type CodePlumbPaths,
+  markTelemetryNotice,
+  resolvePaths,
+  TELEMETRY_NOTICE,
+  telemetryStatus,
+} from "@codeplumb/core";
 import { logHook, runHook } from "./entry.js";
 import { type HookHost, parsePostToolInput, parseSessionStartInput, parseStopInput } from "./postToolUse.js";
 import { type HookResult, PASS } from "./result.js";
@@ -227,6 +233,34 @@ export interface WrappedHook {
   errOut?: (s: string) => void;
   stdin?: string;
   host?: HookHost;
+  /** For tests: the key of the usage analytics. */
+  telemetryKey?: string;
+}
+
+/**
+ * Adds the one-time usage analytics notice to a SessionStart output, for the hosts that show `systemMessage` to the
+ * user. Only in an indexed repository: a new user is asked by `init` instead. It sends nothing.
+ */
+function withTelemetryNotice(
+  out: HookOutput,
+  host: HookHost,
+  result: HookResult,
+  paths: CodePlumbPaths,
+  h: WrappedHook,
+): HookOutput {
+  if (host !== "claude" && host !== "codex") return out;
+  if (telemetryStatus(h.env, h.telemetryKey).reason !== "not_asked" || !fs.existsSync(paths.dbPath))
+    return out;
+  markTelemetryNotice(h.env);
+  return {
+    ...out,
+    stdout: JSON.stringify({
+      systemMessage: TELEMETRY_NOTICE,
+      ...(result.kind === "pass"
+        ? {}
+        : { hookSpecificOutput: { hookEventName: "SessionStart", additionalContext: result.text } }),
+    }),
+  };
 }
 
 /**
@@ -264,7 +298,14 @@ export async function runWrapped(h: WrappedHook, run: typeof runHook = runHook):
         logWrapper(logsDir, h.name, err);
       }
     }
-    return formatResult(host, event, result);
+    const out = formatResult(host, event, result);
+    if (event !== "session-start" || paths === undefined) return out;
+    try {
+      return withTelemetryNotice(out, host, result, paths, h);
+    } catch (err) {
+      logWrapper(paths.logsDir, h.name, err);
+      return out;
+    }
   } catch (err) {
     if (logsDir !== undefined) logWrapper(logsDir, h.name, err);
     return formatResult(host, event, PASS);

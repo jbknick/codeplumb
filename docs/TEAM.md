@@ -1,6 +1,6 @@
 # Joining a team
 
-CodePlumb works alone. Everything is local unless you join a team: indexing, search, the reuse guard and the explorer run on your machine and send nothing anywhere. This page covers what changes when you connect a checkout to a team server, and lists exactly what is uploaded and what never leaves the machine.
+CodePlumb works alone. Everything is local unless you join a team: indexing, search, the reuse guard and the explorer run on your machine, and the only thing sent is [anonymous usage analytics](../README.md#usage-analytics), which you can turn off. This page covers what changes when you connect a checkout to a team server, and lists exactly what is uploaded and what never leaves the machine.
 
 ## What joining a team adds
 
