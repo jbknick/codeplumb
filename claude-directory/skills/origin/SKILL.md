@@ -2,7 +2,7 @@
 name: origin
 description: Find the earlier changes most likely to have introduced a bug that was just fixed, with a short explanation of each. Usage /codeplumb:origin [<pr number> | <base>...<head>] [--plain].
 disable-model-invocation: true
-argument-hint: [<pr number> | <base>...<head>] [--plain]
+argument-hint: "[<pr number> | <base>...<head>] [--plain]"
 ---
 
 Find where the bug fixed by `$ARGUMENTS` may have come from. Read only: never edit, commit or post anything.
