@@ -54,11 +54,17 @@ const GO_FRAME_RE = /^\s*([^\s:]+\.go):(\d+)(?:\s|$|\+)/;
 //   src/main.rs:99:1
 const RUST_FRAME_RE = /^\s*(?:at\s+)?([^\s:]+\.rs):(\d+)(?::(\d+))?/;
 
+function trimTrailingSlashes(s: string): string {
+  let end = s.length;
+  while (end > 0 && s.charCodeAt(end - 1) === 47) end -= 1;
+  return end === s.length ? s : s.slice(0, end);
+}
+
 function rootPrefixesOf(repoRoot?: string): string[] {
   if (!repoRoot) return [];
-  const out = new Set<string>([path.resolve(repoRoot).replace(/\\/g, "/").replace(/\/+$/, "")]);
+  const out = new Set<string>([trimTrailingSlashes(path.resolve(repoRoot).replace(/\\/g, "/"))]);
   try {
-    out.add(realpathSync(repoRoot).replace(/\\/g, "/").replace(/\/+$/, ""));
+    out.add(trimTrailingSlashes(realpathSync(repoRoot).replace(/\\/g, "/")));
   } catch {
     // keep resolved path only
   }
