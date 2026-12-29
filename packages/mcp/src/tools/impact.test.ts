@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -180,9 +180,27 @@ describe("codeplumb_impact", () => {
     expect((b.json as { callers_by_hop: unknown[] }).callers_by_hop).toEqual(aj.callers_by_hop);
   });
 
-  it("rejects missing or conflicting arguments, bad ranges and unknown targets without throwing", async () => {
+  it("defaults to <default-branch>...HEAD when no argument is given", async () => {
+    const { client, fx } = await setup();
+    const r = await call(client, "codeplumb_impact", {});
+    const j = r.json as { range?: string; changed: unknown[]; notes: string[] };
+    expect(j.range).toBe("main...HEAD");
+    expect(Array.isArray(j.changed)).toBe(true);
+    expect(j.notes).not.toContain("Working tree has uncommitted edits outside HEAD.");
+    const dirtyFile = join(fx.dir, "UNCOMMITTED.txt");
+    writeFileSync(dirtyFile, "dirty");
+    try {
+      const dirty = await call(client, "codeplumb_impact", {});
+      const dj = dirty.json as { range?: string; notes: string[] };
+      expect(dj.range).toBe("main...HEAD");
+      expect(dj.notes).toContain("Working tree has uncommitted edits outside HEAD.");
+    } finally {
+      rmSync(dirtyFile, { force: true });
+    }
+  });
+
+  it("rejects conflicting arguments, bad ranges and unknown targets without throwing", async () => {
     const { client } = await setup();
-    expect((await call(client, "codeplumb_impact", {})).json.error).toBe("bad_arguments");
     expect(
       (await call(client, "codeplumb_impact", { symbol: BUTTON, range: "main...feature" })).json.error,
     ).toBe("bad_arguments");
