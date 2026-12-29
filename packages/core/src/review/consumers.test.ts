@@ -326,4 +326,36 @@ describe("a hub's consumers are one entry (#294)", () => {
     expect(tiers(impact)).toEqual(tiers(off));
     expect(impact.risk).toEqual(off.risk);
   });
+
+  it("does not charge unrelated importers of a file to a changed symbol (only matching names, *, or re-exports)", async () => {
+    const { fx, paths, store } = await setup((f) => {
+      write(f, "packages/utils/src/pair.ts", "export const CHANGED = 1;\nexport const OTHER = 2;\n");
+      write(
+        f,
+        "packages/utils/src/usesOther.ts",
+        'import { OTHER } from "./pair";\nexport const readOther = () => OTHER;\n',
+      );
+      write(
+        f,
+        "packages/utils/src/usesChanged.ts",
+        'import { CHANGED } from "./pair";\nexport const readChanged = () => CHANGED;\n',
+      );
+      write(
+        f,
+        "packages/utils/src/usesStar.ts",
+        'import * as pair from "./pair";\nexport const readStar = () => pair.OTHER;\n',
+      );
+      write(f, "packages/utils/src/reexportChanged.ts", 'export { CHANGED } from "./pair";\n');
+    });
+    fx.git(["checkout", "-b", "feature"]);
+    write(fx, "packages/utils/src/pair.ts", "export const CHANGED = 99;\nexport const OTHER = 2;\n");
+    commit(fx, "change CHANGED");
+    const impact = await reviewImpact(paths, store, await reviewDiff(paths, "main", "feature"));
+    const c = impact.consumers.find((x) => x.id === "sym:pnpm-turbo:packages/utils/src/pair.ts#CHANGED");
+    const directIds = (c?.direct ?? []).map((d) => d.id);
+    expect(directIds).not.toContain("file:pnpm-turbo:packages/utils/src/usesOther.ts");
+    expect(directIds).toContain("file:pnpm-turbo:packages/utils/src/usesChanged.ts");
+    expect(directIds).toContain("file:pnpm-turbo:packages/utils/src/usesStar.ts");
+    expect(directIds).toContain("file:pnpm-turbo:packages/utils/src/reexportChanged.ts");
+  });
 });

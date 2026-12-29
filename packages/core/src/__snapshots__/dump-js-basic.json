@@ -294,7 +294,10 @@
       "evidence": [
         "src/components/Badge.jsx:1"
       ],
-      "fileId": "file:js-basic:src/components/Badge.jsx"
+      "fileId": "file:js-basic:src/components/Badge.jsx",
+      "names": [
+        "formatTotal"
+      ]
     },
     {
       "src": "file:js-basic:src/components/Badge.jsx",
@@ -323,7 +326,10 @@
       "evidence": [
         "src/components/panel.js:1"
       ],
-      "fileId": "file:js-basic:src/components/panel.js"
+      "fileId": "file:js-basic:src/components/panel.js",
+      "names": [
+        "Badge"
+      ]
     },
     {
       "src": "file:js-basic:src/components/panel.js",
@@ -352,7 +358,10 @@
       "evidence": [
         "src/config.mjs:1"
       ],
-      "fileId": "file:js-basic:src/config.mjs"
+      "fileId": "file:js-basic:src/config.mjs",
+      "names": [
+        "add"
+      ]
     },
     {
       "src": "file:js-basic:src/config.mjs",
@@ -399,7 +408,10 @@
       "evidence": [
         "src/format.js:1"
       ],
-      "fileId": "file:js-basic:src/format.js"
+      "fileId": "file:js-basic:src/format.js",
+      "names": [
+        "sum"
+      ]
     },
     {
       "src": "file:js-basic:src/format.js",
@@ -446,7 +458,10 @@
       "evidence": [
         "src/index.js:3"
       ],
-      "fileId": "file:js-basic:src/index.js"
+      "fileId": "file:js-basic:src/index.js",
+      "names": [
+        "Badge"
+      ]
     },
     {
       "src": "file:js-basic:src/index.js",
@@ -457,7 +472,10 @@
       "evidence": [
         "src/index.js:4"
       ],
-      "fileId": "file:js-basic:src/index.js"
+      "fileId": "file:js-basic:src/index.js",
+      "names": [
+        "Panel"
+      ]
     },
     {
       "src": "file:js-basic:src/index.js",
@@ -468,7 +486,10 @@
       "evidence": [
         "src/index.js:1"
       ],
-      "fileId": "file:js-basic:src/index.js"
+      "fileId": "file:js-basic:src/index.js",
+      "names": [
+        "formatTotal"
+      ]
     },
     {
       "src": "file:js-basic:src/index.js",
@@ -479,7 +500,10 @@
       "evidence": [
         "src/index.js:2"
       ],
-      "fileId": "file:js-basic:src/index.js"
+      "fileId": "file:js-basic:src/index.js",
+      "names": [
+        "add"
+      ]
     },
     {
       "src": "file:js-basic:src/index.js",
@@ -526,7 +550,10 @@
       "evidence": [
         "src/legacy/cjs-util.cjs:2"
       ],
-      "fileId": "file:js-basic:src/legacy/cjs-util.cjs"
+      "fileId": "file:js-basic:src/legacy/cjs-util.cjs",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:js-basic:src/legacy/cjs-util.cjs",
@@ -591,7 +618,11 @@
       "evidence": [
         "src/math.test.js:1"
       ],
-      "fileId": "file:js-basic:src/math.test.js"
+      "fileId": "file:js-basic:src/math.test.js",
+      "names": [
+        "add",
+        "sum"
+      ]
     },
     {
       "src": "file:js-basic:src/math.test.js",

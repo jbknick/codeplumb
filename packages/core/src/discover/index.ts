@@ -21,6 +21,7 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 /**
  * Sensitive path patterns (spec section 5). Matched by path only, never by content.
  * Exported so the MCP server and hooks reuse the same list.
+ * Data-only patterns (`credentials*`, `secrets*`) apply to non-source files so code like `secrets.ts` is indexed.
  */
 export const SENSITIVE_PATTERNS: readonly string[] = [
   ".env*",
@@ -33,6 +34,17 @@ export const SENSITIVE_PATTERNS: readonly string[] = [
   "secrets*",
   "*.tfvars",
 ];
+
+const DATA_ONLY_SENSITIVE_PATTERNS: readonly string[] = ["credentials*", "secrets*"];
+const ALWAYS_SENSITIVE_PATTERNS: readonly string[] = SENSITIVE_PATTERNS.filter(
+  (p) => !DATA_ONLY_SENSITIVE_PATTERNS.includes(p),
+);
+const SOURCE_EXT_RE =
+  /\.(?:[cm]?[jt]sx?|go|java|py|cs|rs|cljc?|cljs|rb|php|kt|kts|swift|c|cc|cpp|cxx|h|hh|hpp|scala|exs?|vue|svelte)$/i;
+
+function isSourcePath(normalizedPath: string): boolean {
+  return languageOfPath(normalizedPath) !== undefined || SOURCE_EXT_RE.test(normalizedPath);
+}
 
 /**
  * Normalize to a clean repo-relative POSIX path, or null when the path is empty, absolute,
@@ -52,7 +64,10 @@ function normalize(repoRelPath: string): string {
 
 /** Path-only sensitivity check: basename and full path (and each directory segment). Never reads the file. */
 export function isSensitive(repoRelPath: string): boolean {
-  return matchesAny(SENSITIVE_PATTERNS, normalize(repoRelPath), true);
+  const norm = normalize(repoRelPath);
+  if (matchesAny(ALWAYS_SENSITIVE_PATTERNS, norm, true)) return true;
+  if (isSourcePath(norm)) return false;
+  return matchesAny(DATA_ONLY_SENSITIVE_PATTERNS, norm, true);
 }
 
 /**
