@@ -504,7 +504,7 @@ List related repos in a `codeplumb-workspace.json` in a folder above them:
 }
 ```
 
-Run `init` in any of them. Search, duplicates, blast radius, and `trace` then work across repos.
+Run `init` in any of them — or link them interactively with `/codeplumb:connect-repo` (backed by `codeplumb connect-repo <paths...> [--workspace <file>] [--dry-run] [--json]`). Search, duplicates, blast radius, and `trace` then work across repos.
 
 </details>
 
