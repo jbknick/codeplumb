@@ -85,10 +85,15 @@ export interface TraceOptions {
   maxNodes?: number;
   /** Hops of `calls` / `renders` / `uses_hook` per stage; default 6. */
   maxDepth?: number;
+  /** Total queue expansions allowed before stopping with a partial result; default `maxNodes * 4`. */
+  maxSteps?: number;
+  /** Wall-clock budget in milliseconds before stopping with a partial result; default 5,000. */
+  maxTimeMs?: number;
 }
 
 export const TRACE_MAX_NODES = 2000;
 export const TRACE_MAX_DEPTH = 6;
+export const TRACE_MAX_TIME_MS = 5000;
 
 const FRONT: ReadonlySet<string> = new Set(["calls", "renders", "uses_hook"]);
 const DOWN_KINDS: EdgeKind[] = [
@@ -106,7 +111,17 @@ const SPAN_KINDS: ReadonlySet<string> = new Set(["calls", "requests", "reads", "
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /** Gaps that break a chain first, limits last. */
-const GAP_ORDER = ["unmatched", "no resolved", "no table", "no client", "span", "node budget", "depth"];
+const GAP_ORDER = [
+  "unmatched",
+  "no resolved",
+  "no table",
+  "no client",
+  "span",
+  "node budget",
+  "step budget",
+  "time budget",
+  "depth",
+];
 const gapRank = (g: string): number => {
   const i = GAP_ORDER.findIndex((p) => g.startsWith(p));
   return i < 0 ? GAP_ORDER.length : i;
@@ -183,6 +198,9 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
   if (!start) return null;
   const maxNodes = opts.maxNodes ?? TRACE_MAX_NODES;
   const maxDepth = opts.maxDepth ?? TRACE_MAX_DEPTH;
+  const maxSteps = opts.maxSteps ?? maxNodes * 4;
+  const maxTimeMs = opts.maxTimeMs ?? TRACE_MAX_TIME_MS;
+  const deadline = Date.now() + maxTimeMs;
   const adapters = new Map(store.effectiveAdapterNodes().map((n) => [n.id, n]));
   const startNode = adapters.get(start);
   const direction: TraceDirection = opts.direction ?? (startNode?.kind === "table" ? "up" : "down");
@@ -264,11 +282,38 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
   visits.set(start, { depth: 0, local: 0, via: "target", low: false });
   queue.push(start);
 
-  const sortEdges = (es: EdgeRecord[]): EdgeRecord[] =>
-    [...es].sort((a, b) => cmp(a.kind, b.kind) || cmp(a.dst, b.dst) || cmp(a.src, b.src));
+  let hitStepBudget = false;
+  let hitTimeBudget = false;
+  let expansions = 0;
 
   if (direction === "down") {
+    // Preload all relevant outgoing edges once so BFS never rebuilds eff_files per node.
+    const bySrc = new Map<string, EdgeRecord[]>();
+    for (const e of store.effectiveEdges({ kind: DOWN_KINDS })) {
+      let list = bySrc.get(e.src);
+      if (!list) {
+        list = [];
+        bySrc.set(e.src, list);
+      }
+      list.push(e);
+    }
+    for (const list of bySrc.values()) {
+      list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.dst, b.dst) || cmp(a.src, b.src));
+    }
+    const spanKeySet = new Map<string, Set<string>>();
+
     for (let qi = 0; qi < queue.length; qi++) {
+      if (expansions >= maxSteps) {
+        hitStepBudget = true;
+        truncated = true;
+        break;
+      }
+      if ((expansions & 63) === 0 && Date.now() >= deadline) {
+        hitTimeBudget = true;
+        truncated = true;
+        break;
+      }
+      expansions++;
       const id = queue[qi] as string;
       const node = adapters.get(id);
       if (node?.kind === "route") {
@@ -282,7 +327,7 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
         );
       }
       const spans = handlerSpans.get(id);
-      const out = sortEdges(store.effectiveEdges({ src: id, kind: DOWN_KINDS }));
+      const out = bySrc.get(id) ?? [];
       let handled = false;
       for (const e of out) {
         // `serves` from a route only (middleware also serves endpoints); requests/handles start a stage.
@@ -297,10 +342,23 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
           const span = spanOf(node);
           const prev = handlerSpans.get(e.dst);
           const seen = visits.has(e.dst);
-          if (span === null) handlerSpans.set(e.dst, null);
-          else if (prev !== null) handlerSpans.set(e.dst, [...(prev ?? []), span]);
-          // A handler already expanded under narrower spans is expanded again for the new span.
-          if (seen && prev !== undefined && prev !== null) queue.push(e.dst);
+          if (span === null) {
+            handlerSpans.set(e.dst, null);
+            if (seen && prev !== undefined && prev !== null) queue.push(e.dst);
+          } else if (prev !== null) {
+            let keys = spanKeySet.get(e.dst);
+            if (!keys) {
+              keys = new Set<string>();
+              spanKeySet.set(e.dst, keys);
+            }
+            const sk = `${span.start}:${span.end}`;
+            if (!keys.has(sk)) {
+              keys.add(sk);
+              handlerSpans.set(e.dst, [...(prev ?? []), span]);
+              // A handler already expanded under narrower spans is expanded again only for a new span.
+              if (seen && prev !== undefined) queue.push(e.dst);
+            }
+          }
         }
         if (reach(e.dst, id, e.kind, e.confidence === "low")) record(e);
       }
@@ -318,35 +376,84 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
       "requests",
       "serves",
     ];
+    // Preload all relevant incoming edges once so upward trace never scans SQLite per node/edge.
+    const byDst = new Map<string, EdgeRecord[]>();
+    const handlesByDst = new Map<string, EdgeRecord[]>();
+    const hasRequest = new Set<string>();
+    for (const e of store.effectiveEdges({ kind: UP_KINDS })) {
+      if (e.kind === "requests") hasRequest.add(e.dst);
+      if (e.kind === "handles") {
+        let list = handlesByDst.get(e.dst);
+        if (!list) {
+          list = [];
+          handlesByDst.set(e.dst, list);
+        }
+        list.push(e);
+      } else {
+        let list = byDst.get(e.dst);
+        if (!list) {
+          list = [];
+          byDst.set(e.dst, list);
+        }
+        list.push(e);
+      }
+    }
+    for (const list of byDst.values()) list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.src, b.src));
+    for (const list of handlesByDst.values())
+      list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.dst, b.dst) || cmp(a.src, b.src));
+
     /** Reverse `handles` from `h`: endpoints whose (inline) handler span `h` was left through. */
     const endpointsOf = (h: string) => {
-      for (const e of sortEdges(store.effectiveEdges({ dst: h, kind: ["handles"] }))) {
+      const hs = handlesByDst.get(h);
+      if (!hs) return;
+      const arr = arrivals.get(h);
+      for (const e of hs) {
         const span = spanOf(adapters.get(e.src));
         if (span && h !== start) {
-          const ok = (arrivals.get(h) ?? []).some((a) => inSpans(a, [span]) !== "no");
+          const ok = (arr ?? []).some((a) => inSpans(a, [span]) !== "no");
           if (!ok) continue;
         }
         if (reach(e.src, h, "handles", false)) record(e);
       }
     };
+    const seenArrivals = new Map<string, Set<string>>();
     for (let qi = 0; qi < queue.length; qi++) {
+      if (expansions >= maxSteps) {
+        hitStepBudget = true;
+        truncated = true;
+        break;
+      }
+      if ((expansions & 63) === 0 && Date.now() >= deadline) {
+        hitTimeBudget = true;
+        truncated = true;
+        break;
+      }
+      expansions++;
       const id = queue[qi] as string;
       const node = adapters.get(id);
-      const inc = [...store.effectiveEdges({ dst: id, kind: UP_KINDS })].sort(
-        (a, b) => cmp(a.kind, b.kind) || cmp(a.src, b.src),
-      );
+      const inc = byDst.get(id) ?? [];
       for (const e of inc) {
-        if (e.kind === "handles") continue;
         if (e.kind === "serves" && adapters.get(e.src)?.kind !== "route") continue;
         const known = visits.has(e.src);
-        if (SPAN_KINDS.has(e.kind)) {
-          const list = arrivals.get(e.src) ?? [];
-          list.push(e);
-          arrivals.set(e.src, list);
+        let addedArrival = false;
+        if (SPAN_KINDS.has(e.kind) && handlesByDst.has(e.src)) {
+          let keys = seenArrivals.get(e.src);
+          if (!keys) {
+            keys = new Set<string>();
+            seenArrivals.set(e.src, keys);
+          }
+          const ak = `${e.src}\0${e.dst}\0${e.kind}`;
+          if (!keys.has(ak)) {
+            keys.add(ak);
+            const list = arrivals.get(e.src) ?? [];
+            list.push(e);
+            arrivals.set(e.src, list);
+            addedArrival = true;
+          }
         }
         if (reach(e.src, id, e.kind, e.confidence === "low")) record(e);
-        // A handler reached again through another edge may now open a sibling's endpoint.
-        if (known && SPAN_KINDS.has(e.kind)) endpointsOf(e.src);
+        // A handler reached again through a new edge may now open a sibling's endpoint.
+        if (known && addedArrival) endpointsOf(e.src);
       }
       endpointsOf(id);
       // The `Route` const of a route file leads to its route.
@@ -356,13 +463,15 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
           if (reach(r, id, "serves", false)) record({ src: r, dst: id, kind: "serves", confidence: "high" });
         }
       }
-      if (node?.kind === "endpoint" && store.effectiveEdges({ dst: id, kind: ["requests"] }).length === 0) {
+      if (node?.kind === "endpoint" && !hasRequest.has(id)) {
         gaps.add(`no client call found for ${id}`);
       }
       if (truncated) break;
     }
   }
-  if (truncated) gaps.add(`node budget (${maxNodes}) reached; the chain is incomplete`);
+  if (hitTimeBudget) gaps.add(`time budget (${maxTimeMs} ms) reached; the chain is incomplete`);
+  else if (hitStepBudget) gaps.add(`step budget (${maxSteps} steps) reached; the chain is incomplete`);
+  else if (truncated) gaps.add(`node budget (${maxNodes}) reached; the chain is incomplete`);
   if (depthStops.size > 0) {
     const first = [...depthStops].sort(cmp).slice(0, 3).join(", ");
     gaps.add(`depth limit (${maxDepth} hops) reached at ${depthStops.size} nodes, first: ${first}`);

@@ -58,7 +58,7 @@ describe("discoverFiles", () => {
     const found = discoverFiles(paths, config, ws);
     const files = found.map((f) => f.path);
     expect(files).toContain("src/greet.ts");
-    expect(files).not.toContain("src/secrets.ts");
+    expect(files).toContain("src/secrets.ts");
     expect(files).not.toContain("src/gen/api.gen.ts");
     for (const f of found) {
       expect(f.workspaceId).toBe(ws[0]?.id);
@@ -81,7 +81,7 @@ describe("discoverFiles", () => {
       );
     }
     discoverFiles(paths, config, ws);
-    expect(touched.filter((p) => /\.env|secrets/.test(p))).toEqual([]);
+    expect(touched.filter((p) => /\.env|secrets\.json/.test(p))).toEqual([]);
     // Only the head of a source file is read (minified and generated-header signals), never a sensitive file.
     expect(touched.filter((p) => !/\.(ts|tsx|mts|cts)$/.test(p))).toEqual([]);
   });
@@ -115,9 +115,11 @@ describe("discoverFiles", () => {
       const { fx, paths, config, ws } = await setup(name);
       writeFileSync(join(fx.dir, "untracked-new.ts"), "export const u = 1;\n");
       writeFileSync(join(fx.dir, "secrets-untracked.ts"), "export const u = 1;\n");
+      writeFileSync(join(fx.dir, "secrets-untracked.json"), "{}\n");
       const found = new Set(discoverFiles(paths, config, ws).map((f) => f.path));
       expect(found.has("untracked-new.ts")).toBe(true);
-      expect(found.has("secrets-untracked.ts")).toBe(false);
+      expect(found.has("secrets-untracked.ts")).toBe(true);
+      expect(found.has("secrets-untracked.json")).toBe(false);
       const all = fx
         .git(["ls-files", "-z", "--cached", "--others", "--exclude-standard"])
         .split("\0")
@@ -159,15 +161,16 @@ describe("discoverFiles hardening", () => {
 describe("isSensitive / isIndexable", () => {
   it("matches sensitive names case-insensitively", () => {
     for (const p of [
-      "src/Secrets.ts",
-      "SECRETS.ts",
-      "Credentials.ts",
+      "src/Secrets.json",
+      "SECRETS.yaml",
+      "Credentials.yml",
       ".ENV.ts",
       "ID_RSA.ts",
       "X.PEM",
       "a/.Env.Local",
     ])
       expect(isSensitive(p), p).toBe(true);
+    for (const p of ["src/Secrets.ts", "SECRETS.ts", "Credentials.ts"]) expect(isSensitive(p), p).toBe(false);
   });
 
   it("rejects escaping, absolute and drive-letter paths and normalizes dot segments", async () => {
@@ -183,7 +186,7 @@ describe("isSensitive / isIndexable", () => {
     ])
       expect(isIndexable(p, config), p).toBe(false);
     expect(isIndexable("src/../lib/x.ts", config)).toBe(true);
-    expect(isIndexable("src/../src/secrets.ts", config)).toBe(false);
+    expect(isIndexable("src/../.env", config)).toBe(false);
     expect(isIndexable("src/../node_modules/x.ts", config)).toBe(false);
   });
 
@@ -198,13 +201,24 @@ describe("isSensitive / isIndexable", () => {
       "id_rsa",
       "id_rsa.pub",
       ".npmrc",
-      "src/credentials.ts",
-      "src/secrets.ts",
+      "config/credentials.json",
+      "config/secrets.yaml",
+      "credentials",
       "infra/prod.tfvars",
-      "secrets/config.ts",
+      "config/secrets/prod.yml",
     ];
     for (const p of yes) expect(isSensitive(p), p).toBe(true);
-    for (const p of ["src/main.ts", "src/environment.ts", "src/keyboard.ts"])
+    for (const p of [
+      "src/main.ts",
+      "src/environment.ts",
+      "src/keyboard.ts",
+      "server/src/services/secrets.ts",
+      "server/src/routes/secrets.ts",
+      "src/secrets/provider.ts",
+      "src/credentials.ts",
+      "pkg/credentials.go",
+      "credentials_manager.py",
+    ])
       expect(isSensitive(p), p).toBe(false);
     expect(SENSITIVE_PATTERNS).toContain(".env*");
   });
@@ -221,7 +235,7 @@ describe("isSensitive / isIndexable", () => {
     expect(isIndexable("node_modules/x/index.ts", config)).toBe(false);
     expect(isIndexable("packages/a/dist/index.ts", config)).toBe(false);
     expect(isIndexable(".claude/worktrees/w/src/a.ts", config)).toBe(false);
-    expect(isIndexable("src/secrets.ts", config)).toBe(false);
+    expect(isIndexable("src/secrets.ts", config)).toBe(true);
     expect(isIndexable("src/a.ts", { ...config, exclude: ["src/**"] })).toBe(false);
     expect(isIndexable("../outside.ts", config)).toBe(false);
   });

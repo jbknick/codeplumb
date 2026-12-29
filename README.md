@@ -557,7 +557,7 @@ Measured is the edge metric (decision D1): edge recall and precision of the SCIP
 
 - CodePlumb blends your coding agent's model with deterministic tools. The model writes and judges: function descriptions, explanations and overviews, recipe drafts and their review, the rule review, and bug-origin explanations. Indexing, the explorer and the checks are deterministic and run locally.
 - Every model call is made by your own coding agent, under its account and settings. CodePlumb has no API key and no model endpoint of its own, so the code those steps read goes to your agent's model, as any file your agent reads does, and nowhere else.
-- Files like `.env*`, `*.pem`, `*.key`, and `credentials*` are never read.
+- Files like `.env*`, `*.pem`, `*.key`, and data/config files matching `credentials*` or `secrets*` (not source code files like `secrets.ts`) are never read.
 - The rule review sends a diff of at most 16 KB (the files a turn changed that a judgment rule covers, never a sensitive file, binary or file over 1 MiB) and the matching rule texts to your coding agent's model, and nowhere else. With no judgment rules nothing is sent for review. Review files are stored in the data directory with mode 0600 (the 50 newest are kept).
 - The explorer listens only on `127.0.0.1` and needs its per-run token.
 - Hooks fail open and never block an edit, commit, or push. At the end of a turn, Claude Code's Stop hook can send the agent back (at most twice) to fix a boundary break, a new import cycle or a new duplicate; you are never blocked.

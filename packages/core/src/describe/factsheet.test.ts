@@ -141,8 +141,8 @@ describe("buildFactSheet", () => {
 
   it("never builds a sheet for a sensitive path", () => {
     const store = openStore(":memory:");
-    const s = fakeSymbol("config/secrets.ts", "getKey");
-    putFile(store, "config/secrets.ts", [s]);
+    const s = fakeSymbol("config/.env.ts", "getKey");
+    putFile(store, "config/.env.ts", [s]);
     expect(() => buildFactSheet(store, s.id, "export function getKey() {}")).toThrow(SensitivePathError);
     expect(() => buildFactSheet(store, "sym:repo:nope#x", "")).toThrow(/Unknown symbol/);
     store.close();

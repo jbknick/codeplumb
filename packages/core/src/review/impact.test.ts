@@ -334,4 +334,65 @@ describe("text summary of the reachable tier and hubs", () => {
       ].join("\n"),
     );
   });
+
+  it("does not warn on a removed export when its callers were updated or deleted in the same PR", async () => {
+    const { fx, paths, store } = await setup((f) => {
+      write(f, "packages/utils/src/onlyUsed.ts", "export function onlyFn(): number { return 1; }\n");
+      write(
+        f,
+        "packages/utils/src/onlyCaller.ts",
+        'import { onlyFn } from "./onlyUsed";\nexport const res = () => onlyFn();\n',
+      );
+    });
+    fx.git(["checkout", "-b", "feature"]);
+    write(fx, "packages/utils/src/onlyUsed.ts", "export const OTHER = 2;\n");
+    fx.git(["rm", "packages/utils/src/onlyCaller.ts"]);
+    commit(fx, "remove onlyFn and its caller");
+    const impact = await reviewImpact(paths, store, await reviewDiff(paths, "main", "feature"));
+    expect(impact.notes.join("\n")).not.toContain("Removed export");
+    expect(impact.risk.reasons.join("\n")).not.toContain("removed exported symbol");
+  });
+
+  it("does not warn when a declaration is replaced by a re-export in the same file", async () => {
+    const { fx, paths, store } = await setup((f) => {
+      write(f, "packages/utils/src/dateImpl.ts", "export type DateFmt = string;\n");
+      write(
+        f,
+        "packages/utils/src/date.ts",
+        `${read(f, "packages/utils/src/date.ts")}\nexport type DateFmt = string;\n`,
+      );
+      write(
+        f,
+        "packages/utils/src/dateUser.ts",
+        'import type { DateFmt } from "./date";\nexport const fmt: DateFmt = "iso";\n',
+      );
+    });
+    fx.git(["checkout", "-b", "feature"]);
+    write(
+      fx,
+      "packages/utils/src/date.ts",
+      `${read(fx, "packages/utils/src/date.ts").replace("export type DateFmt = string;", 'export type { DateFmt } from "./dateImpl";')}`,
+    );
+    commit(fx, "re-export DateFmt");
+    const impact = await reviewImpact(paths, store, await reviewDiff(paths, "main", "feature"));
+    expect(impact.notes.join("\n")).not.toContain("Removed export");
+    expect(impact.risk.reasons.join("\n")).not.toContain("removed exported symbol");
+  });
+
+  it("does not warn on a removed export when another file only imports a different symbol", async () => {
+    const { fx, paths, store } = await setup((f) => {
+      write(f, "packages/utils/src/multi.ts", "export const DEAD = 1;\nexport const ALIVE = 2;\n");
+      write(
+        f,
+        "packages/utils/src/multiUser.ts",
+        'import { ALIVE } from "./multi";\nexport const val = ALIVE;\n',
+      );
+    });
+    fx.git(["checkout", "-b", "feature"]);
+    write(fx, "packages/utils/src/multi.ts", "export const ALIVE = 2;\n");
+    commit(fx, "remove unused DEAD export");
+    const impact = await reviewImpact(paths, store, await reviewDiff(paths, "main", "feature"));
+    expect(impact.notes.join("\n")).not.toContain("Removed export");
+    expect(impact.risk.reasons.join("\n")).not.toContain("removed exported symbol");
+  });
 });

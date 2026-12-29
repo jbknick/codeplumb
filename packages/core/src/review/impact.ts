@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { checkImports } from "../advice/imports.js";
 import { findDuplicates } from "../dup/engine.js";
 import { isSymId, fileId as makeFileId, pathOfFileId } from "../ids.js";
@@ -77,6 +79,8 @@ export interface ImpactOptions {
   reachable?: boolean;
   /** Node cap of the walk to the end (default `REACHABLE_NODE_CAP`); a test can lower it. */
   reachableCap?: number;
+  /** Optional filter for removed-export warnings: returns the subset of base users still using `change` at `head`. */
+  verifyRemovedExport?: (change: SymbolChange, users: string[], pathOf: (id: string) => string) => string[];
 }
 
 /**
@@ -192,11 +196,16 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
   const exportedNow = (c: SymbolChange): boolean =>
     (c.after?.exported ?? false) || (c.before?.exported ?? false);
 
-  const removedStillUsed = sources.filter(
-    (c) => c.kind === "removed" && (c.before?.exported ?? false) && (directBy.get(c)?.size ?? 0) > 0,
-  );
-  for (const c of removedStillUsed) {
-    const users = [...(directBy.get(c)?.keys() ?? [])].sort(cmp);
+  const removedStillUsed: { change: SymbolChange; users: string[] }[] = [];
+  for (const c of sources) {
+    if (c.kind !== "removed" || !(c.before?.exported ?? false)) continue;
+    const rawUsers = [...(directBy.get(c)?.keys() ?? [])].sort(cmp);
+    if (rawUsers.length === 0) continue;
+    const users = opts.verifyRemovedExport
+      ? opts.verifyRemovedExport(c, rawUsers, (id) => g.pathOf(id))
+      : rawUsers;
+    if (users.length === 0) continue;
+    removedStillUsed.push({ change: c, users });
     notes.push(`Removed export ${c.id} is still used by ${users.length} node(s): ${list(users)}.`);
   }
 
@@ -252,7 +261,68 @@ export async function reviewImpact(
   diff: ReviewDiff,
   opts: ImpactOptions = {},
 ): Promise<Impact> {
-  const impact = computeImpact(store, diff.changes, { files: diff.files.map((f) => f.path), ...opts });
+  const fileStatus = new Map(diff.files.map((f) => [f.path, f.status]));
+  const parsedCache = new Map<string, { source: string; parsed: ReturnType<typeof parseFile> } | null>();
+  const getHeadParsed = (filePath: string) => {
+    if (!parsedCache.has(filePath)) {
+      let source: string | undefined;
+      if (diff.head === "working-tree") {
+        try {
+          source = readFileSync(join(paths.root, filePath), "utf8");
+        } catch {
+          source = undefined;
+        }
+      } else {
+        source = readBlobText(paths.root, diff.head, filePath);
+      }
+      parsedCache.set(
+        filePath,
+        source === undefined ? null : { source, parsed: parseFile(paths.repo, filePath, source) },
+      );
+    }
+    return parsedCache.get(filePath) ?? null;
+  };
+  const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const verifyRemovedExport =
+    opts.verifyRemovedExport ??
+    ((change: SymbolChange, users: string[], pathOf: (id: string) => string): string[] => {
+      const beforePath = change.before?.path;
+      const hash = change.id.lastIndexOf("#");
+      const symName = hash >= 0 ? change.id.slice(hash + 1) : change.id;
+      if (beforePath !== undefined) {
+        const reExp = diff.reExportedAtHead?.[beforePath];
+        if (reExp && (reExp.star || reExp.names.includes(symName))) return [];
+      }
+      const nameRe = new RegExp(`\\b${escapeRe(symName)}\\b`);
+      const kept: string[] = [];
+      for (const u of users) {
+        const uPath = pathOf(u);
+        const status = fileStatus.get(uPath);
+        if (status === "D") continue;
+        if (status === "M" || status === "R") {
+          const entry = getHeadParsed(uPath);
+          if (entry) {
+            const stillNamedImported = entry.parsed.imports.some((imp) => imp.imported === symName);
+            const stillStarUsed =
+              entry.parsed.imports.some((imp) => imp.imported === "*") && nameRe.test(entry.source);
+            const stillReExported = entry.parsed.exports.some(
+              (ex) =>
+                ex.fromSpecifier !== undefined &&
+                (ex.star || ex.local === symName || ex.exported === symName),
+            );
+            if (!stillNamedImported && !stillStarUsed && !stillReExported) continue;
+          }
+        }
+        kept.push(u);
+      }
+      return kept;
+    });
+
+  const impact = computeImpact(store, diff.changes, {
+    files: diff.files.map((f) => f.path),
+    ...opts,
+    verifyRemovedExport,
+  });
   const extra: string[] = [];
 
   const addedSpecs = new Map(diff.importChanges.map((c) => [c.path, new Set(c.added)]));
@@ -260,27 +330,19 @@ export async function reviewImpact(
     if (f.status === "D") continue;
     const specs = addedSpecs.get(f.path);
     if (!specs || specs.size === 0) continue;
-    const source = readBlobText(paths.root, diff.head, f.path);
-    if (source === undefined) continue;
-    for (const finding of checkImports(store, f.path, parseFile(paths.repo, f.path, source))) {
+    const entry = getHeadParsed(f.path);
+    if (!entry) continue;
+    for (const finding of checkImports(store, f.path, entry.parsed)) {
       if (finding.kind === "undeclared" && specs.has(finding.specifier)) {
         extra.push(`New undeclared import "${finding.specifier}" in ${f.path}:${finding.line}.`);
       }
     }
   }
 
-  const parsedCache = new Map<string, { source: string; parsed: ReturnType<typeof parseFile> } | null>();
   for (const c of diff.changes) {
     if (c.kind !== "added" || !c.after || !FUNCTION_LIKE.has(c.after.kind)) continue;
     const path = c.after.path;
-    if (!parsedCache.has(path)) {
-      const source = readBlobText(paths.root, diff.head, path);
-      parsedCache.set(
-        path,
-        source === undefined ? null : { source, parsed: parseFile(paths.repo, path, source) },
-      );
-    }
-    const entry = parsedCache.get(path);
+    const entry = getHeadParsed(path);
     const body = entry?.parsed.bodies.get(c.after.id);
     if (!entry || !body) continue;
     const cands = await findDuplicates(

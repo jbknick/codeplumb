@@ -142,6 +142,7 @@ export interface Neighbour {
   kind: UseKind;
   fileId: string;
   confidence: "high" | "low";
+  names?: string[];
 }
 
 /** Memoised graph reads for one review: every lookup is asked at most once per call of `computeImpact`. */
@@ -175,6 +176,7 @@ export class ConsumerGraph {
         kind: e.kind as UseKind,
         fileId: e.fileId,
         confidence: e.confidence,
+        ...(e.names !== undefined ? { names: e.names } : {}),
       };
       const list = byDst.get(e.dst);
       if (list) list.push(n);
@@ -193,7 +195,13 @@ export class ConsumerGraph {
       hit = this.store
         .effectiveEdges({ dst: node, kind: kinds })
         .filter((e) => !e.src.startsWith("ext:") && e.src !== node)
-        .map((e) => ({ src: e.src, kind: e.kind as UseKind, fileId: e.fileId, confidence: e.confidence }));
+        .map((e) => ({
+          src: e.src,
+          kind: e.kind as UseKind,
+          fileId: e.fileId,
+          confidence: e.confidence,
+          ...(e.names !== undefined ? { names: e.names } : {}),
+        }));
     }
     for (const n of hit) if (!this.pathCache.has(n.src)) this.pathCache.set(n.src, pathOfFileId(n.fileId));
     this.incomingCache.set(node, hit);
@@ -316,8 +324,24 @@ function directDetailOfSymbol(g: ConsumerGraph, c: SymbolChange): Map<string, Di
     : (c.after?.exported ?? false) || (c.before?.exported ?? false);
   if (c.kind !== "added" && exported && file !== undefined) {
     const usedFrom = new Set([...out.keys()].map((id) => g.pathOf(id)));
+    const symNames = new Set<string>();
+    for (const id of ids) {
+      const hash = id.lastIndexOf("#");
+      if (hash >= 0 && hash + 1 < id.length) symNames.add(id.slice(hash + 1));
+      const sym = g.store.getSymbol(id);
+      if (sym?.name) symNames.add(sym.name);
+    }
+    const isDefaultExport = symNames.has("default");
     for (const n of g.incoming(g.fileId(file))) {
       if (n.kind !== "imports" || !isFileId(n.src) || usedFrom.has(g.pathOf(n.src))) continue;
+      // When the edge records imported names, only charge importers that actually import this symbol (or `*`).
+      if (n.names !== undefined) {
+        const matches =
+          n.names.includes("*") ||
+          (isDefaultExport && n.names.includes("default")) ||
+          n.names.some((name) => symNames.has(name));
+        if (!matches) continue;
+      }
       add(n, "imports");
     }
   }
