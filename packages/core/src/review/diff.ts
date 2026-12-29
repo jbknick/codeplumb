@@ -7,6 +7,7 @@ import { isIndexable, MAX_FILE_BYTES } from "../discover/index.js";
 import { hashSymbol } from "../hash/index.js";
 import { parseFile } from "../lang/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import { readBlobs } from "../suppress/base.js";
 import type { SymbolKind } from "../types.js";
 
 /** One side of a changed symbol. */
@@ -48,6 +49,8 @@ export interface ReviewDiff {
   files: ReviewFile[];
   changes: SymbolChange[];
   importChanges: { path: string; added: string[]; removed: string[] }[];
+  /** Per modified/renamed file path: names re-exported from another module at `head`, and whether `export *` is present. */
+  reExportedAtHead?: Record<string, { names: string[]; star: boolean }>;
 }
 
 const GIT_MAX_BUFFER = 512 * 1024 * 1024;
@@ -124,9 +127,17 @@ interface Sym extends SymbolSide {
 interface Side {
   symbols: Sym[];
   imports: Set<string>;
+  reExports: Set<string>;
+  hasStarReExport: boolean;
 }
 
-const EMPTY: Side = { symbols: [], imports: new Set() };
+const EMPTY: Side = { symbols: [], imports: new Set(), reExports: new Set(), hasStarReExport: false };
+
+/** Converts blob text to a `Side`, or undefined when it exceeds `MAX_FILE_BYTES`. */
+function sideOfText(repo: string, path: string, text: string | undefined): Side | undefined {
+  if (text === undefined || Buffer.byteLength(text, "utf8") > MAX_FILE_BYTES) return undefined;
+  return sideOfSource(repo, path, text);
+}
 
 /** Parses the blob of `path` at `sha` in memory. Undefined when it cannot be read or is too large to index. */
 function readSide(root: string, repo: string, sha: string, path: string): Side | undefined {
@@ -167,7 +178,14 @@ function sideOfSource(repo: string, path: string, source: string): Side {
       loc: s.loc,
     };
   });
-  return { symbols, imports: new Set(parsed.imports.map((i) => i.specifier)) };
+  const reExports = new Set<string>();
+  let hasStarReExport = false;
+  for (const e of parsed.exports) {
+    if (e.fromSpecifier === undefined) continue;
+    if (e.star) hasStarReExport = true;
+    else if (e.exported !== "") reExports.add(e.exported);
+  }
+  return { symbols, imports: new Set(parsed.imports.map((i) => i.specifier)), reExports, hasStarReExport };
 }
 
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
@@ -213,6 +231,7 @@ export async function reviewDiff(paths: CodePlumbPaths, base: string, head: stri
     mergeBase,
     diffTarget: [mergeBase, headSha],
     untracked: [],
+    headRef: headSha,
     readHead: (p) => readSide(root, paths.repo, headSha, p),
   });
 }
@@ -411,6 +430,8 @@ interface SideSource {
   diffTarget: string[];
   /** Paths git does not track yet; each counts as an added file. */
   untracked: string[];
+  /** Optional commit sha for the head side, enabling a single batched `git cat-file --batch` for both sides. */
+  headRef?: string;
   /** The head side of a path, or undefined when it cannot be read. */
   readHead(path: string): Side | undefined;
   /** The environment of the git calls that read the working tree (`GIT_INDEX_FILE` points at a copy of the index). */
@@ -434,18 +455,43 @@ async function compareSides(paths: CodePlumbPaths, src: SideSource): Promise<Rev
   const before = new Map<string, Sym>();
   const after = new Map<string, Sym>();
   const importChanges: ReviewDiff["importChanges"] = [];
+  const reExportedAtHead: Record<string, { names: string[]; star: boolean }> = {};
   /** Renamed files: old path -> new path, for pairing leftover symbols by name. */
   const renamed = new Map<string, string>();
 
+  // Batch-read all base (and head, when comparing commits) blobs in a single `git cat-file --batch` call.
+  const specs: string[] = [];
+  for (const f of changed) {
+    if (f.oldPath !== undefined) specs.push(`${mergeBase}:${f.oldPath}`);
+    if (src.headRef !== undefined && f.newPath !== undefined) specs.push(`${src.headRef}:${f.newPath}`);
+  }
+  const blobs = specs.length > 0 ? readBlobs(root, specs) : new Map<string, string | undefined>();
+  const readBase = (p: string): Side | undefined => {
+    const spec = `${mergeBase}:${p}`;
+    return blobs.has(spec)
+      ? sideOfText(paths.repo, p, blobs.get(spec))
+      : readSide(root, paths.repo, mergeBase, p);
+  };
+  const readHeadBatched = (p: string): Side | undefined => {
+    if (src.headRef !== undefined) {
+      const spec = `${src.headRef}:${p}`;
+      if (blobs.has(spec)) return sideOfText(paths.repo, p, blobs.get(spec));
+    }
+    return readHead(p);
+  };
+
   for (const f of changed) {
     const path = (f.newPath ?? f.oldPath) as string;
-    const b = f.oldPath !== undefined ? readSide(root, paths.repo, mergeBase, f.oldPath) : EMPTY;
-    const a = f.newPath !== undefined ? readHead(f.newPath) : EMPTY;
+    const b = f.oldPath !== undefined ? readBase(f.oldPath) : EMPTY;
+    const a = f.newPath !== undefined ? readHeadBatched(f.newPath) : EMPTY;
     if (!a || !b) continue; // unreadable or too large to index: not a symbol-level change
     files.push({ path, status: f.status });
     if (f.status === "R") renamed.set(f.oldPath as string, f.newPath as string);
     for (const s of b.symbols) before.set(s.id, s);
     for (const s of a.symbols) after.set(s.id, s);
+    if (f.status !== "D" && (a.reExports.size > 0 || a.hasStarReExport)) {
+      reExportedAtHead[path] = { names: [...a.reExports].sort(cmp), star: a.hasStarReExport };
+    }
     const added = [...a.imports].filter((x) => !b.imports.has(x)).sort(cmp);
     const removed = [...b.imports].filter((x) => !a.imports.has(x)).sort(cmp);
     if (added.length > 0 || removed.length > 0) importChanges.push({ path, added, removed });
@@ -503,7 +549,15 @@ async function compareSides(paths: CodePlumbPaths, src: SideSource): Promise<Rev
   );
   files.sort((x, y) => cmp(x.path, y.path));
   importChanges.sort((x, y) => cmp(x.path, y.path));
-  return { base, head, mergeBase, files, changes, importChanges };
+  return {
+    base,
+    head,
+    mergeBase,
+    files,
+    changes,
+    importChanges,
+    ...(Object.keys(reExportedAtHead).length > 0 ? { reExportedAtHead } : {}),
+  };
 }
 
 /**

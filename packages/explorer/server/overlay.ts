@@ -232,6 +232,8 @@ export function overlayWrite(ctx: ApiContext, method: string, pathname: string, 
   }
   const view = parse(SavedViewSchema, { ...parse(ViewBodySchema, body), id });
   if (!getView(view.spec.view)) throw new HttpError(400, `spec.view: unknown view ${view.spec.view}`);
+  // `plan` names a plan file of this machine, and a saved view can be published to the team.
+  delete view.spec.filters.plan;
   saveView(store, view);
   return { view: readOverlay(store).views.find((v) => v.id === id) };
 }

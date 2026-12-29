@@ -558,7 +558,10 @@
       "evidence": [
         "apps/dynamic/vite.config.ts:2"
       ],
-      "fileId": "file:bundler-aliases:apps/dynamic/vite.config.ts"
+      "fileId": "file:bundler-aliases:apps/dynamic/vite.config.ts",
+      "names": [
+        "defineConfig"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/dynamic/vite.config.ts",
@@ -632,7 +635,10 @@
       "evidence": [
         "apps/vite-app/src/main.ts:1"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts"
+      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts",
+      "names": [
+        "Button"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-app/src/main.ts",
@@ -643,7 +649,10 @@
       "evidence": [
         "apps/vite-app/src/main.ts:2"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts"
+      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts",
+      "names": [
+        "format"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-app/src/main.ts",
@@ -654,7 +663,10 @@
       "evidence": [
         "apps/vite-app/src/main.ts:4"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts"
+      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts",
+      "names": [
+        "card"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-app/src/main.ts",
@@ -665,7 +677,10 @@
       "evidence": [
         "apps/vite-app/src/main.ts:3"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts"
+      "fileId": "file:bundler-aliases:apps/vite-app/src/main.ts",
+      "names": [
+        "card"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-app/src/main.ts",
@@ -694,7 +709,10 @@
       "evidence": [
         "apps/vite-app/vite.config.ts:3"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-app/vite.config.ts"
+      "fileId": "file:bundler-aliases:apps/vite-app/vite.config.ts",
+      "names": [
+        "defineConfig"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-app/vite.config.ts",
@@ -759,7 +777,10 @@
       "evidence": [
         "apps/vite-array/src/main.ts:1"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-array/src/main.ts"
+      "fileId": "file:bundler-aliases:apps/vite-array/src/main.ts",
+      "names": [
+        "add"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-array/src/main.ts",
@@ -770,7 +791,10 @@
       "evidence": [
         "apps/vite-array/src/main.ts:2"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-array/src/main.ts"
+      "fileId": "file:bundler-aliases:apps/vite-array/src/main.ts",
+      "names": [
+        "clamp"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-array/src/main.ts",
@@ -799,7 +823,10 @@
       "evidence": [
         "apps/vite-array/vite.config.mts:1"
       ],
-      "fileId": "file:bundler-aliases:apps/vite-array/vite.config.mts"
+      "fileId": "file:bundler-aliases:apps/vite-array/vite.config.mts",
+      "names": [
+        "defineConfig"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/vite-array/vite.config.mts",
@@ -846,7 +873,10 @@
       "evidence": [
         "apps/webpack-app/src/index.ts:1"
       ],
-      "fileId": "file:bundler-aliases:apps/webpack-app/src/index.ts"
+      "fileId": "file:bundler-aliases:apps/webpack-app/src/index.ts",
+      "names": [
+        "widget"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/webpack-app/src/index.ts",
@@ -857,7 +887,10 @@
       "evidence": [
         "apps/webpack-app/src/index.ts:2"
       ],
-      "fileId": "file:bundler-aliases:apps/webpack-app/src/index.ts"
+      "fileId": "file:bundler-aliases:apps/webpack-app/src/index.ts",
+      "names": [
+        "shout"
+      ]
     },
     {
       "src": "file:bundler-aliases:apps/webpack-app/src/index.ts",
@@ -920,7 +953,10 @@
       "confidence": "high",
       "count": 1,
       "evidence": [],
-      "fileId": "file:bundler-aliases:packages/ui/src/index.ts"
+      "fileId": "file:bundler-aliases:packages/ui/src/index.ts",
+      "names": [
+        "card"
+      ]
     },
     {
       "src": "file:bundler-aliases:packages/ui/src/index.ts",

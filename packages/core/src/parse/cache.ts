@@ -28,28 +28,54 @@ export function decodeParsed(data: string): ParsedFile {
 /** A `ParsedFile` map that decodes cached entries on first `get`, so unread files cost nothing. */
 export class LazyParsedMap extends Map<string, ParsedFile> {
   private readonly raw = new Map<string, string>();
+  private readonly known = new Set<string>();
+  private readonly missed = new Set<string>();
+  private loader?: (fileId: string) => ParsedFile | undefined;
 
   setRaw(fileId: string, data: string): void {
     this.raw.set(fileId, data);
+    this.known.delete(fileId);
+    this.missed.delete(fileId);
+  }
+
+  /** Registers a file id that exists in the repo and can be loaded on demand via `setLoader`. */
+  addKnown(fileId: string): void {
+    if (!super.has(fileId) && !this.raw.has(fileId)) this.known.add(fileId);
+  }
+
+  /** Installs an on-demand loader for ids registered with `addKnown`. */
+  setLoader(fn: (fileId: string) => ParsedFile | undefined): void {
+    this.loader = fn;
   }
 
   override has(key: string): boolean {
-    return super.has(key) || this.raw.has(key);
+    return super.has(key) || this.raw.has(key) || (this.known.has(key) && !this.missed.has(key));
   }
 
   /** Every file id, those still undecoded included (a resolver that needs all files, like Go's package index, walks these). */
   override keys(): MapIterator<string> {
-    return new Set([...super.keys(), ...this.raw.keys()]).values();
+    return new Set([...super.keys(), ...this.raw.keys(), ...this.known]).values();
   }
 
   override get(key: string): ParsedFile | undefined {
     let v = super.get(key);
     if (v === undefined) {
       const data = this.raw.get(key);
-      if (data === undefined) return undefined;
-      v = decodeParsed(data);
-      this.raw.delete(key);
-      super.set(key, v);
+      if (data !== undefined) {
+        v = decodeParsed(data);
+        this.raw.delete(key);
+        super.set(key, v);
+        return v;
+      }
+      if (this.known.has(key) && !this.missed.has(key) && this.loader) {
+        v = this.loader(key);
+        this.known.delete(key);
+        if (v !== undefined) {
+          super.set(key, v);
+        } else {
+          this.missed.add(key);
+        }
+      }
     }
     return v;
   }
@@ -61,6 +87,7 @@ export class LazyParsedMap extends Map<string, ParsedFile> {
  * parsing, and deleting the file is always safe. It is not part of the store schema.
  */
 export class ParseCache {
+  private getStmt?: Database.Statement<[string]>;
   private constructor(
     private readonly db: Database.Database,
     private readonly frozen = false,
@@ -101,6 +128,16 @@ export class ParseCache {
         }).immediate();
       }
       return new ParseCache(db);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** Looks up a single cached file by id without scanning the whole table. */
+  get(key: string): { hash: string; data: string } | undefined {
+    try {
+      this.getStmt ??= this.db.prepare<[string]>("SELECT hash, data FROM parsed WHERE key = ?");
+      return this.getStmt.get(key) as { hash: string; data: string } | undefined;
     } catch {
       return undefined;
     }

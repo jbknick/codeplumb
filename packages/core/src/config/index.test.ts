@@ -84,12 +84,12 @@ test("defaults match spec section 5", () => {
           "model": "sonnet",
         },
         "recipe.draft": {
-          "effort": "medium",
-          "model": "sonnet",
+          "effort": "low",
+          "model": "haiku",
         },
         "recipe.review": {
-          "effort": "medium",
-          "model": "sonnet",
+          "effort": "low",
+          "model": "haiku",
         },
       },
       "workspaces": {
@@ -145,7 +145,7 @@ test("saveProjectConfig rejects invalid patch without writing", () => {
 });
 
 test("BUILTIN_EXCLUDES includes spec entries", () => {
-  for (const e of ["node_modules", "**/routeTree.gen.ts", ".env*", "*.tfvars", "secrets*"]) {
+  for (const e of ["node_modules", "**/routeTree.gen.ts", ".env*", "*.tfvars", ".npmrc"]) {
     expect(BUILTIN_EXCLUDES).toContain(e);
   }
 });

@@ -19,7 +19,7 @@ import { useRefresh } from "../refresh.ts";
 import { useStore } from "../store.tsx";
 import { estimateStore, usePlanLayer } from "./estimateStore.ts";
 import { PLAN_TOGGLE_ID, useClosePlan } from "./PlanLayerToggle.tsx";
-import { isAreaId, MAX_AREA_NODES, missingName, type PlanRow, planGroups, planSource } from "./planModel.ts";
+import { isAreaId, MAX_AREA_NODES, missingName, planGroups, planSource } from "./planModel.ts";
 import { Icon } from "./TeamBits.tsx";
 import "./review.css";
 import "./team.css";
@@ -31,25 +31,27 @@ const removeButtons = (panel: HTMLElement | null): HTMLButtonElement[] => [
   ...(panel?.querySelectorAll<HTMLButtonElement>("button[data-remove]") ?? []),
 ];
 
-function Row({ row, calm, onRemove }: { row: PlanRow; calm: boolean; onRemove: (id: string) => void }) {
+function Row({ row, calm, missing = false, onRemove }: RowProps) {
   return (
     <motion.li
       layout={!calm}
-      className="pl-node"
-      data-testid="plan-row"
+      className={missing ? "pl-node is-missing" : "pl-node"}
+      data-testid={missing ? "plan-missing" : "plan-row"}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       exit={{ opacity: 0, height: 0 }}
       transition={{ duration: calm ? 0 : 0.2, ease: EASE_OUT }}
     >
-      <span className="pl-node-name" title={row.name}>
+      <span className="pl-node-name" title={missing ? row.id : row.name}>
         {row.name}
       </span>
-      <span className="pl-bar" aria-hidden="true">
-        <i style={{ width: `${row.confidence * 100}%` }} />
-      </span>
+      {!missing && (
+        <span className="pl-bar" aria-hidden="true">
+          <i style={{ width: `${row.confidence * 100}%` }} />
+        </span>
+      )}
       <span className="pl-conf" title="Confidence">
-        {row.confidence.toFixed(2)}
+        {missing ? "n/a" : row.confidence.toFixed(2)}
       </span>
       <Button
         variant="ghost"
@@ -64,37 +66,55 @@ function Row({ row, calm, onRemove }: { row: PlanRow; calm: boolean; onRemove: (
   );
 }
 
-function Group({ label, count, open, children }: GroupProps) {
+interface RowProps {
+  row: { id: string; name: string; confidence: number };
+  calm: boolean;
+  missing?: boolean;
+  onRemove: (id: string) => void;
+}
+
+function Group({ label, count, open, calm, children }: GroupProps) {
   return (
-    <Collapsible defaultOpen={open}>
-      <CollapsibleTrigger className="pl-group-trigger">
-        <Icon icon={ArrowRight01Icon} size={12} />
-        <span className="pl-file" title={label}>
-          {label}
-        </span>
-        <span className="pl-count">{count}</span>
-      </CollapsibleTrigger>
-      <CollapsibleContent>
-        <ul className="pl-nodes">{children}</ul>
-      </CollapsibleContent>
-    </Collapsible>
+    // A file whose last node was removed closes like its row does.
+    <motion.div
+      className="pl-group"
+      exit={{ opacity: 0, height: 0 }}
+      transition={{ duration: calm ? 0 : 0.2, ease: EASE_OUT }}
+    >
+      <Collapsible defaultOpen={open}>
+        <CollapsibleTrigger className="pl-group-trigger">
+          <Icon icon={ArrowRight01Icon} size={12} />
+          <span className="pl-file" title={label}>
+            {label}
+          </span>
+          <span className="pl-count">{count}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <ul className="pl-nodes">{children}</ul>
+        </CollapsibleContent>
+      </Collapsible>
+    </motion.div>
   );
 }
 interface GroupProps {
   label: string;
   count: number;
   open: boolean;
+  calm: boolean;
   children: ReactNode;
 }
 
 function Picker({ list, chosen }: { list: EstimateSummary[]; chosen: string | undefined }) {
   const { state, navigate } = useStore();
+  const { pending } = usePlanLayer();
   const known = list.some((e) => e.plan_id === chosen);
   return (
     <NativeSelect
       className="pl-picker"
       size="sm"
       aria-label="Estimate"
+      // An edit still being saved belongs to the estimate on screen.
+      disabled={pending > 0}
       value={known ? chosen : ""}
       onChange={(e) => navigate({ filters: { ...state.route.filters, plan: e.target.value } })}
     >
@@ -141,64 +161,86 @@ function Area({
 
   return (
     <>
-      <div className="pl-origin">
-        <span>
-          <code>{planSource(estimate.plan_id).name}</code> · {planSource(estimate.plan_id).from}
-        </span>
-        <small>
-          Proposed at commit <code>{estimate.base_sha.slice(0, 7)}</code>
-        </small>
-      </div>
-
-      <section className="filter-group pl-section" aria-label="Planned area">
-        <h3>
-          Area <span className="count">{estimate.area.length - missing.length}</span>
-          <span className="pl-of">of {MAX_AREA_NODES}</span>
-        </h3>
-        <div className="pl-groups">
-          {groups.map((g, i) => (
-            // A full area starts with only its first group open, so the panel stays short.
-            <Group key={g.path} label={g.path} count={g.rows.length} open={!full || i === 0}>
-              <AnimatePresence initial={false}>
-                {g.rows.map((row) => (
-                  <Row key={row.id} row={row} calm={calm} onRemove={remove} />
-                ))}
-              </AnimatePresence>
-            </Group>
-          ))}
-          {missing.length > 0 && (
-            <Group label="No longer in the index" count={missing.length} open>
-              {missing.map((id) => (
-                <li key={id} className="pl-node is-missing" data-testid="plan-missing">
-                  <span className="pl-node-name" title={id}>
-                    {missingName(id)}
-                  </span>
-                  <span className="pl-conf">n/a</span>
-                </li>
-              ))}
-            </Group>
-          )}
+      <div className="pl-scroll">
+        <div className="pl-origin">
+          <span>
+            <code>{planSource(estimate.plan_id).name}</code> · {planSource(estimate.plan_id).from}
+          </span>
+          <small>
+            Proposed at commit <code>{estimate.base_sha.slice(0, 7)}</code>
+          </small>
         </div>
-      </section>
+
+        <section className="filter-group pl-section" aria-label="Planned area">
+          <h3>
+            Area <span className="count">{estimate.area.length}</span>
+            <span className="pl-of">of {MAX_AREA_NODES}</span>
+          </h3>
+          <div className="pl-groups">
+            <AnimatePresence initial={false}>
+              {groups.map((g, i) => (
+                // A full area starts with only its first group open, so the panel stays short.
+                <Group key={g.path} label={g.path} count={g.rows.length} open={!full || i === 0} calm={calm}>
+                  <AnimatePresence initial={false}>
+                    {g.rows.map((row) => (
+                      <Row key={row.id} row={row} calm={calm} onRemove={remove} />
+                    ))}
+                  </AnimatePresence>
+                </Group>
+              ))}
+              {missing.length > 0 && (
+                <Group
+                  key="missing"
+                  label="No longer in the index"
+                  count={missing.length}
+                  open={!full}
+                  calm={calm}
+                >
+                  <AnimatePresence initial={false}>
+                    {estimate.area
+                      .filter((a) => missing.includes(a.id))
+                      .map((a) => (
+                        <Row
+                          key={a.id}
+                          row={{ ...a, name: missingName(a.id) }}
+                          calm={calm}
+                          missing
+                          onRemove={remove}
+                        />
+                      ))}
+                  </AnimatePresence>
+                </Group>
+              )}
+            </AnimatePresence>
+          </div>
+        </section>
+
+        <p className="pl-radius" data-testid="plan-radius">
+          <span>
+            <span className="rv-swatch rv-mark-affected" aria-hidden="true" />
+            {radius.direct} direct,
+          </span>{" "}
+          <span>
+            <span className="rv-swatch rv-mark-potential" aria-hidden="true" />
+            {radius.potential} potential,
+          </span>{" "}
+          <span>
+            <span className="rv-swatch team-swatch-reach" aria-hidden="true" />
+            {radius.reachable} reachable
+          </span>
+        </p>
+        {missing.length > 0 && (
+          <p className="pl-note">The radius counts leave out nodes that are no longer in the index.</p>
+        )}
+      </div>
 
       {error !== null && <Problem text={error} calm={calm} />}
 
-      <p className="pl-radius" data-testid="plan-radius">
-        <span>
-          <span className="rv-swatch rv-mark-affected" aria-hidden="true" />
-          {radius.direct} direct,
-        </span>{" "}
-        <span>
-          <span className="rv-swatch rv-mark-potential" aria-hidden="true" />
-          {radius.potential} potential,
-        </span>{" "}
-        <span>
-          <span className="rv-swatch team-swatch-reach" aria-hidden="true" />
-          {radius.reachable} reachable
-        </span>
-      </p>
-      {missing.length > 0 && (
-        <p className="pl-note">The radius counts leave out nodes that are no longer in the index.</p>
+      {selected !== null && (
+        // Below 1400px the inspector gives way to this panel, so the selection is named here.
+        <p className="pl-selected" title={selected} data-testid="plan-selected">
+          Selected: <code>{missingName(selected)}</code>
+        </p>
       )}
 
       <div className="pl-actions">
@@ -257,6 +299,16 @@ export function PlanPanel() {
   useEffect(() => {
     panel.current?.focus({ preventScroll: true });
   }, []);
+  // Narrowing the window hides the inspector (plan.css): focus inside it moves here instead of dropping to the page.
+  useEffect(() => {
+    const narrow = window.matchMedia?.("(max-width: 1399px)");
+    const onChange = () => {
+      if (narrow?.matches && document.activeElement?.closest(".inspector"))
+        panel.current?.focus({ preventScroll: true });
+    };
+    narrow?.addEventListener?.("change", onChange);
+    return () => narrow?.removeEventListener?.("change", onChange);
+  }, []);
   // With one estimate there is nothing to choose.
   const only = list?.length === 1 ? list[0]?.plan_id : undefined;
   // Not while the panel is on its way out: closing drops the plan, and writing it back would open the layer again.
@@ -272,8 +324,8 @@ export function PlanPanel() {
   useEffect(() => {
     const reread = () => {
       if (document.visibilityState !== "visible" || !estimateStore.get().on) return;
-      if (chosen === undefined) void estimateStore.load();
-      else void estimateStore.open(chosen);
+      void estimateStore.relist();
+      if (chosen !== undefined) void estimateStore.open(chosen);
     };
     window.addEventListener("focus", reread);
     document.addEventListener("visibilitychange", reread);

@@ -51,4 +51,24 @@ describe("plan layer labels", () => {
     expect(drawn.tiles.map((t) => t.labelled)).toEqual([false, true, true]);
     expect(drawn.rings).toBe(1);
   });
+
+  it("labels the outer tile when the one inside is too small for its own", () => {
+    const rects: Rect[] = [
+      { x: 0, y: 0, w: 300, h: 200 },
+      { x: 4, y: 20, w: 30, h: 12 },
+    ];
+    const { ctx, texts } = recorder();
+    drawPlanLayer(
+      ctx,
+      paint([
+        { index: 0, confidence: 0.31 },
+        { index: 1, confidence: 0.86 },
+      ]),
+      (i) => rects[i] as Rect,
+      colours,
+      () => "slug.ts",
+      "sans-serif",
+    );
+    expect(texts).toEqual(["slug.ts · 0.31"]);
+  });
 });

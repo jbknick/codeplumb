@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Adapter } from "../adapters/framework.js";
@@ -61,17 +61,23 @@ export async function withRecipeStore<T>(
   fn: (store: Store) => T,
   adapter: Adapter<never> = recipeAdapter as Adapter<never>,
 ): Promise<T> {
-  const tmp = mkdtempSync(join(tmpdir(), "codeplumb-recipe-check-"));
+  const hasCache = existsSync(join(paths.dataDir, "parse-cache.db"));
+  const tmp = hasCache ? undefined : mkdtempSync(join(tmpdir(), "codeplumb-recipe-check-"));
   const store = openStore(":memory:");
   try {
-    await indexRepo(
-      { ...paths, dataDir: tmp },
-      { layer: "working", adapters: [adapter as Adapter<unknown>], recipe: loaded, store },
-    );
+    await indexRepo(tmp ? { ...paths, dataDir: tmp } : paths, {
+      layer: "working",
+      adapters: [adapter as Adapter<unknown>],
+      recipe: loaded,
+      store,
+      recipeOnly: true,
+      precise: false,
+      ...(hasCache ? { parseCacheReadOnly: true } : {}),
+    });
     return fn(store);
   } finally {
     store.close();
-    rmSync(tmp, { recursive: true, force: true });
+    if (tmp) rmSync(tmp, { recursive: true, force: true });
   }
 }
 

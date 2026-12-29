@@ -29,7 +29,8 @@ export type ProbeId =
   | "http-export"
   | "sql-text"
   | "access-call"
-  | "schema-block";
+  | "schema-block"
+  | "schema-decl";
 
 export type ProbeLanguage = "typescript" | "go" | "text";
 
@@ -60,8 +61,33 @@ export const MAX_REQUEST_SITES_PER_FILE = 50;
 const REQUEST_METHODS = new Set(["get", "post", "put", "patch", "delete", "head"]);
 /** A string that names a request target: a path or an absolute http(s) URL. */
 const REQUEST_TARGET = /^(?:\/|https?:\/\/)/;
-const MIN_BLOCKS = 3;
+const MIN_BLOCKS = 2;
 const SCHEMA_BLOCK = /^[ \t]*([A-Za-z_]\w*)[ \t]+([A-Za-z_]\w*)[ \t]*\{[ \t]*$/gm;
+const SCHEMA_DECL_NAMES = new Set(["table", "collection", "model", "schema", "entity"]);
+const SCHEMA_DECL_CALL = /^(?:define|create)?(?:table|collection|model|schema|entity)$/i;
+const SCHEMA_DECL_SUFFIX = /(?:Table|Collection|Model|Entity)$/;
+const ROUTE_DEF_CALL = /^(?:create|define|register|add)?(?:route|endpoint)$/i;
+const GO_SCHEMA_CALL = /^(?:table|collection|model)$/i;
+const GO_PATH_BUILDERS = new Set(["path", "pathprefix", "group"]);
+const GO_DB_TAG = /\b(?:db|sql|column):"/;
+const isSchemaDeclCall = (name: string): boolean =>
+  SCHEMA_DECL_CALL.test(name) || SCHEMA_DECL_SUFFIX.test(name);
+const isRouteObjectArg = (arg: unknown): boolean => {
+  const obj = unwrap(arg);
+  if (!isNode(obj) || obj.type !== "ObjectExpression") return false;
+  for (const prop of nodeArray(obj.properties)) {
+    if (prop.type !== "Property" || prop.computed === true) continue;
+    const key = prop.key;
+    const keyName =
+      isNode(key) && key.type === "Identifier"
+        ? (key.name as string)
+        : isNode(key) && key.type === "Literal" && typeof key.value === "string"
+          ? key.value
+          : null;
+    if ((keyName === "path" || keyName === "url") && isPathArg(stringOf(prop.value))) return true;
+  }
+  return false;
+};
 const CONTROL_WORDS = new Set([
   "if",
   "else",
@@ -510,6 +536,22 @@ function probeTypeScript(input: ProbeFileInput, out: Collector): void {
       const callee = unwrap(n.callee);
       const args = Array.isArray(n.arguments) ? (n.arguments as unknown[]) : [];
       const firstArg = unwrap(args[0]);
+      const cName = isNode(callee) ? calleeName(callee) : null;
+      if (cName !== null && args.length >= 1 && isSchemaDeclCall(cName) && stringOf(firstArg) !== null) {
+        const root = chainRoot(isNode(callee) && callee.type === "MemberExpression" ? callee.object : callee);
+        const [a, b] = span(n);
+        out.add("schema-decl", "typescript", root ? dependencyOfName(input, root) : "local", "table", a, b);
+      }
+      if (
+        cName !== null &&
+        args.length >= 1 &&
+        (ROUTE_DEF_CALL.test(cName) || CALL_METHODS.has(cName.toLowerCase())) &&
+        isRouteObjectArg(firstArg)
+      ) {
+        const root = chainRoot(isNode(callee) && callee.type === "MemberExpression" ? callee.object : callee);
+        const [a, b] = span(n);
+        out.add("http-call", "typescript", root ? dependencyOfName(input, root) : "local", "route", a, b);
+      }
       if (
         requestSites < MAX_REQUEST_SITES_PER_FILE &&
         isNode(firstArg) &&
@@ -547,6 +589,10 @@ function probeTypeScript(input: ProbeFileInput, out: Collector): void {
       const first =
         isNode(call) && call.type === "CallExpression" ? (call.arguments as unknown[])[0] : undefined;
       const viaName = name !== null && HTTP_METHODS.includes(name);
+      if (name !== null && SCHEMA_DECL_NAMES.has(name)) {
+        const [a, b] = span(n);
+        out.add("schema-decl", "typescript", "local", "table", a, b);
+      }
       if (
         viaName ||
         isPathArg(stringOf(first)) ||
@@ -690,9 +736,27 @@ function probeGo(input: ProbeFileInput, out: Collector): void {
     }
     if (CALL_METHODS.has(lower) && args.length >= 2 && isPathArg(firstText))
       out.add("http-call", "go", dependency, lower, a, b);
+    else if (GO_PATH_BUILDERS.has(lower) && args.length === 1 && isPathArg(firstText))
+      out.add("http-call", "go", dependency, lower, a, b);
+    if (GO_SCHEMA_CALL.test(method) && args.length >= 1 && firstText !== null)
+      out.add("schema-decl", "go", dependency, "table", a, b);
     const cls = verbClass(method);
     if (cls && rootName && reachesDependency(input, rootName))
       out.add("access-call", "go", dependency, cls, a, b);
+  }
+  for (const m of root.findAll({ rule: { kind: "method_declaration" } })) {
+    const name = m.field("name");
+    if (name?.text() === "TableName" && /return\s+["'`][^"'`]+["'`]/.test(m.text())) {
+      const [a, b] = lineOf(m);
+      out.add("schema-decl", "go", "local", "table", a, b);
+    }
+  }
+  for (const ts of root.findAll({ rule: { kind: "type_spec" } })) {
+    const typeNode = ts.field("type");
+    if (typeNode && String(typeNode.kind()) === "struct_type" && GO_DB_TAG.test(typeNode.text())) {
+      const [a, b] = lineOf(ts);
+      out.add("schema-decl", "go", "local", "table", a, b);
+    }
   }
   for (const s of root.findAll({ rule: { any: goStringKinds.map((kind) => ({ kind })) } })) {
     const cls = sqlClass(goUnquote(s.text()));

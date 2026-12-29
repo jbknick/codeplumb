@@ -471,6 +471,14 @@ describe("codeplumb origin --help", () => {
                               against the report
         --head-is-checkout    the checkout is a merge of the fix head (CI), so do not
                               require HEAD to be the fix head
+        --error <text>        error-driven hunt: runtime error message or stack trace
+                              text
+        --trace-file <file>   error-driven hunt: read stack trace text from a file
+                              (max 256 KiB)
+        --test <path>         error-driven hunt: failing test path (repeatable)
+                              (default: [])
+        --lookback <n>        error-driven hunt: recent commits to intersect (1 to
+                              100) (default: "30")
         -h, --help            display help for command
       "
     `);

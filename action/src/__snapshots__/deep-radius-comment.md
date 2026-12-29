@@ -39,8 +39,8 @@ Directly affected (1):
 
 Potentially affected (3):
 
-- `hub (function, packages/core/src/hub.ts:3) calls via step1 (hop 3)`
 - `step2 (function, packages/core/src/step2.ts:3) calls via step1 (hop 2)`
+- `hub (function, packages/core/src/hub.ts:3) calls via step1 (hop 3)`
 - `step3 (function, packages/core/src/step3.ts:3) calls via step1 (hop 3)`
 
 </details>
@@ -54,8 +54,8 @@ Directly affected (1):
 
 Potentially affected (3):
 
-- `hub.ts (file, packages/core/src/hub.ts) imports via packages/core/src/step1.ts (hop 3)`
 - `step2.ts (file, packages/core/src/step2.ts) imports via packages/core/src/step1.ts (hop 2)`
+- `hub.ts (file, packages/core/src/hub.ts) imports via packages/core/src/step1.ts (hop 3)`
 - `step3.ts (file, packages/core/src/step3.ts) imports via packages/core/src/step1.ts (hop 3)`
 
 </details>

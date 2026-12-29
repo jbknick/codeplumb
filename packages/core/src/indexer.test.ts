@@ -1,9 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { dumpGraph, indexRepo } from "./indexer.js";
+import { parseFile } from "./lang/index.js";
+import { encodeParsed, LazyParsedMap, ParseCache } from "./parse/cache.js";
 import { type CodePlumbPaths, resolvePaths } from "./paths/index.js";
 import { openStore } from "./store/index.js";
 
@@ -273,6 +275,151 @@ describe("working layer", () => {
     await indexRepo(paths, { layer: "working", files: ["src/math.ts"] });
     const g = dump(paths);
     expect(g.files.some((f) => (f as { path: string }).path === "src/math.ts")).toBe(false);
+  });
+
+  it("fastTargeted working-layer edit matches full working-layer graph (edit, revert, delete)", async () => {
+    const { fx, paths } = await setup("single-pkg");
+    await indexRepo(paths, { layer: "main" });
+    const mathPath = join(fx.dir, "src/math.ts");
+    const orig = readFileSync(mathPath, "utf8");
+
+    // 1. Edit existing file: compare targeted vs full working index.
+    writeFileSync(mathPath, `${orig}\nexport const extra = 42;\n`);
+    await indexRepo(paths, { layer: "working", files: ["src/math.ts"] });
+    const targetedEdit = dump(paths);
+    await indexRepo(paths, { layer: "working" });
+    expect(targetedEdit).toEqual(dump(paths));
+
+    // 2. Revert to main: clears working row.
+    writeFileSync(mathPath, orig);
+    await indexRepo(paths, { layer: "working", files: ["src/math.ts"] });
+    const s = openStore(paths.dbPath);
+    expect(s.db.prepare("SELECT count(*) AS n FROM files WHERE layer = 'working'").get()).toEqual({ n: 0 });
+    s.close();
+
+    // 3. Delete existing file: marks deleted identically.
+    fx.git(["rm", "-q", "src/math.ts"]);
+    await indexRepo(paths, { layer: "working", files: ["src/math.ts"] });
+    const targetedDel = dump(paths);
+    await indexRepo(paths, { layer: "working" });
+    expect(targetedDel).toEqual(dump(paths));
+  });
+
+  it("fastTargeted preserves SCIP edges on unchanged importers and drops stale ones when a symbol is removed", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-scip-fast-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-scip-data-"));
+    dataDirs.push(dir, data);
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "scip-fast", type: "module" }));
+    writeFileSync(
+      join(dir, "src/target.ts"),
+      "export function keepFn() { return 1; }\nexport function dropFn() { return 2; }\n",
+    );
+    writeFileSync(
+      join(dir, "src/caller.ts"),
+      'import { keepFn, dropFn } from "./target";\nexport function run() { return keepFn() + dropFn(); }\n',
+    );
+    spawnSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+    spawnSync("git", ["add", "-A"], { cwd: dir });
+    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], {
+      cwd: dir,
+    });
+    const paths = resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    await indexRepo(paths, { layer: "main", precise: false });
+
+    // Seed synthetic SCIP call edges on main layer for caller.ts -> target.ts#{keepFn,dropFn}.
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const callerId = `file:${paths.repo}:src/caller.ts`;
+    const runId = `sym:${paths.repo}:src/caller.ts#run`;
+    const keepId = `sym:${paths.repo}:src/target.ts#keepFn`;
+    const dropId = `sym:${paths.repo}:src/target.ts#dropFn`;
+    const callerFile = store.effectiveFile(callerId);
+    expect(callerFile).toBeDefined();
+    if (!callerFile) throw new Error("missing callerFile");
+    const callerSyms = store.effectiveSymbols({ fileId: callerId });
+    const baseEdges = store
+      .effectiveEdgesOfFiles([callerId])
+      .filter((e) => e.kind !== "calls" && e.kind !== "depends_on");
+    store.replaceFile("main", callerFile, callerSyms, [
+      ...baseEdges,
+      {
+        src: runId,
+        dst: keepId,
+        kind: "calls",
+        confidence: "high",
+        count: 1,
+        evidence: ["src/caller.ts:2"],
+        fileId: callerId,
+        source: "scip",
+      },
+      {
+        src: runId,
+        dst: dropId,
+        kind: "calls",
+        confidence: "high",
+        count: 1,
+        evidence: ["src/caller.ts:2"],
+        fileId: callerId,
+        source: "scip",
+      },
+    ]);
+
+    // Edit target.ts keeping both symbols: SCIP edges on caller.ts must survive.
+    writeFileSync(
+      join(dir, "src/target.ts"),
+      "export function keepFn() { return 10; }\nexport function dropFn() { return 2; }\n",
+    );
+    await indexRepo(paths, { layer: "working", files: ["src/target.ts"], store });
+    const afterKeep = store
+      .effectiveEdgesOfFiles([callerId])
+      .filter((e) => e.kind === "calls" && e.source === "scip")
+      .map((e) => e.dst)
+      .sort();
+    expect(afterKeep).toEqual([dropId, keepId]);
+
+    // Remove dropFn from target.ts: stale SCIP edge to dropFn must be dropped while keepFn survives.
+    writeFileSync(join(dir, "src/target.ts"), "export function keepFn() { return 10; }\n");
+    await indexRepo(paths, { layer: "working", files: ["src/target.ts"], store });
+    const afterDrop = store
+      .effectiveEdgesOfFiles([callerId])
+      .filter((e) => e.kind === "calls" && e.source === "scip")
+      .map((e) => e.dst)
+      .sort();
+    expect(afterDrop).toEqual([keepId]);
+    store.close();
+  });
+});
+
+describe("ParseCache.get and LazyParsedMap loader", () => {
+  it("supports single-key get and lazy on-demand loading with miss caching", () => {
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-cache-"));
+    dataDirs.push(data);
+    const cache = ParseCache.open(data);
+    expect(cache).toBeDefined();
+    if (!cache) throw new Error("cache failed to open");
+    const pf = parseFile("r", "src/a.ts", "export const a = 1;\n");
+    cache.save([{ key: "file:r:src/a.ts", hash: "r\nh1", data: encodeParsed(pf) }]);
+    expect(cache.get("file:r:src/a.ts")?.hash).toBe("r\nh1");
+    expect(cache.get("file:r:missing.ts")).toBeUndefined();
+    cache.close();
+
+    const calls: string[] = [];
+    const lazy = new LazyParsedMap();
+    lazy.addKnown("file:r:src/a.ts");
+    lazy.addKnown("file:r:src/missing.ts");
+    lazy.setLoader((id) => {
+      calls.push(id);
+      return id.endsWith("a.ts") ? pf : undefined;
+    });
+    expect(lazy.has("file:r:src/a.ts")).toBe(true);
+    expect([...lazy.keys()].sort()).toEqual(["file:r:src/a.ts", "file:r:src/missing.ts"]);
+    expect(calls).toEqual([]);
+    expect(lazy.get("file:r:src/a.ts")?.symbols.map((s) => s.name)).toEqual(["a"]);
+    expect(lazy.get("file:r:src/a.ts")?.symbols.map((s) => s.name)).toEqual(["a"]);
+    expect(lazy.get("file:r:src/missing.ts")).toBeUndefined();
+    expect(lazy.get("file:r:src/missing.ts")).toBeUndefined();
+    expect(lazy.has("file:r:src/missing.ts")).toBe(false);
+    expect(calls).toEqual(["file:r:src/a.ts", "file:r:src/missing.ts"]);
   });
 });
 
