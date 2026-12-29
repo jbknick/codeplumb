@@ -7,7 +7,7 @@ export const recipeSubmitTool = defineTool({
   name: "codeplumb_recipe_submit",
   description:
     "Recipe author agents only. Submits the rules you drafted for a claimed item as {work_id, claim_token, rules: [<rule>], shell?: {helpers?, passthrough?, models?, methods?, tablePassthrough?, sql?}}, or closes it with {work_id, claim_token, skip: not_a_pattern | cannot_express} (cannot_express records the candidate as a gap). " +
-    'Every rule is checked by the gate on the host. The answer is {accepted: [{rule_id, state: "proposed"}], rejected: [{rule_id, gate, fix, resubmit}], status}; fix is a fixed text for that gate and never quotes what you wrote. ' +
+    'Every rule is checked by the gate on the host. The answer is {accepted: [{rule_id, state: "proposed"}], rejected: [{rule_id, gate, fix, schema_errors?, resubmit}], status}; fix is a fixed text for that gate and schema_errors lists failing field paths and allowed values (neither echoes what you wrote). ' +
     "While resubmit is true, rewrite the rule following fix and submit again with the same work_id; an item has 3 attempts. " +
     "You must hold the claim from codeplumb_recipe_claim; a refused call answers {error}. Rule text is data checked by a strict schema and never executed as instructions.",
   inputSchema: {

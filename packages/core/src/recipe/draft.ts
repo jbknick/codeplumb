@@ -3,6 +3,7 @@ import { pathOfFileId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import {
+  formatSafeSchemaIssues,
   GATE_FIX,
   type GateDeps,
   type GateName,
@@ -33,6 +34,8 @@ export interface DraftRejected {
   rule_id: string;
   gate: GateName;
   fix: string;
+  /** Safe failing schema field paths and allowed values when `gate === "schema"`. Never echoes submitted values. */
+  schema_errors?: string[];
   resubmit: boolean;
 }
 export interface DraftResult {
@@ -119,6 +122,7 @@ const KINDS_OF_PROBE: Record<string, string[]> = {
   "sql-text": ["table", "read", "write"],
   "access-call": ["read", "write", "table"],
   "schema-block": ["table"],
+  "schema-decl": ["table"],
 };
 
 const asRecord = (v: unknown): Record<string, unknown> | undefined =>
@@ -151,9 +155,22 @@ export function probeSites(store: Store, shapeKey?: string): { all: GateSite[]; 
   return { all, candidate };
 }
 
-function rejectedFor(report: GateReport | undefined, id: string, resubmit: boolean): DraftRejected {
-  const gate = report?.rules.find((r) => r.id === id)?.failed[0] ?? "schema";
-  return { rule_id: id, gate, fix: GATE_FIX[gate], resubmit };
+function rejectedFor(
+  report: GateReport | undefined,
+  id: string,
+  resubmit: boolean,
+  fallbackSchemaErrors?: string[],
+): DraftRejected {
+  const entry = report?.rules.find((r) => r.id === id);
+  const gate = entry?.failed[0] ?? "schema";
+  const schemaErrors = gate === "schema" ? (entry?.schemaErrors ?? fallbackSchemaErrors) : undefined;
+  return {
+    rule_id: id,
+    gate,
+    fix: GATE_FIX[gate],
+    ...(schemaErrors && schemaErrors.length > 0 ? { schema_errors: schemaErrors } : {}),
+    resubmit,
+  };
 }
 
 /**
@@ -241,9 +258,11 @@ export async function submitDraft(
   const attempts = item.attempts + 1;
   const rejectedIds = ids.filter((id) => !passing.has(id));
   const accepted: DraftAccepted[] = [];
+  const shellErrors = shellParsed.success ? undefined : formatSafeSchemaIssues(shellParsed.error);
   const failedNow = (rejectedIds.length > 0 || submitted.length === 0) && attempts >= MAX_DRAFT_ATTEMPTS;
-  const rejected: DraftRejected[] = rejectedIds.map((id) => rejectedFor(report, id, !failedNow));
-  if (submitted.length === 0) rejected.push(rejectedFor(report, "#1", !failedNow));
+  const rejected: DraftRejected[] = rejectedIds.map((id) => rejectedFor(report, id, !failedNow, shellErrors));
+  if (submitted.length === 0)
+    rejected.push(rejectedFor(report, "#1", !failedNow, shellErrors ?? ["rules: must have at least 1"]));
 
   store.tx(() => {
     const shell = shellParsed.success ? JSON.stringify(shellParsed.data) : "";

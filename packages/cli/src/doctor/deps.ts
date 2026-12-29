@@ -30,6 +30,7 @@ const INSTALLS: Record<IndexerLang, IndexerInstall> = {
     install: {
       command: ["npm", "i", "-g", "@sourcegraph/scip-typescript@0.6.2"],
       source: "npm",
+      url: "https://github.com/sourcegraph/scip-typescript",
       approxMb: 20,
       needs: ["npm"],
     },
@@ -38,6 +39,7 @@ const INSTALLS: Record<IndexerLang, IndexerInstall> = {
     install: {
       command: ["npm", "i", "-g", "@sourcegraph/scip-python@0.6.8"],
       source: "npm",
+      url: "https://github.com/sourcegraph/scip-python",
       approxMb: 40,
       needs: ["npm"],
     },
@@ -46,6 +48,7 @@ const INSTALLS: Record<IndexerLang, IndexerInstall> = {
     install: {
       command: ["go", "install", "github.com/scip-code/scip-go/cmd/scip-go@v0.2.10"],
       source: "proxy.golang.org",
+      url: "https://github.com/sourcegraph/scip-go",
       approxMb: 30,
       needs: ["go"],
     },
@@ -54,6 +57,7 @@ const INSTALLS: Record<IndexerLang, IndexerInstall> = {
     install: {
       command: ["dotnet", "tool", "install", "-g", "scip-dotnet", "--version", "0.2.16"],
       source: "nuget",
+      url: "https://github.com/sourcegraph/scip-dotnet",
       approxMb: 20,
       needs: ["dotnet"],
     },
@@ -62,13 +66,14 @@ const INSTALLS: Record<IndexerLang, IndexerInstall> = {
     install: {
       command: ["rustup", "component", "add", "rust-analyzer"],
       source: "rustup",
+      url: "https://rust-analyzer.github.io/",
       approxMb: 150,
       needs: ["rustup"],
     },
   },
   java: {
     manual:
-      "Install a JDK, then bootstrap scip-java 0.12.3 with coursier (com.sourcegraph:scip-java_2.13); see docs/SPEC.md section 11.",
+      "Install a JDK, then bootstrap scip-java 0.12.3 with coursier (com.sourcegraph:scip-java_2.13); see https://sourcegraph.github.io/scip-java/ and docs/SPEC.md section 11.",
   },
 };
 

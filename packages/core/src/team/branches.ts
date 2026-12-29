@@ -27,6 +27,36 @@ export function defaultBranch(root: string, hint?: string): string {
   throw new CodePlumbError("no_default_branch", "cannot find the default branch: pass --base-branch");
 }
 
+/** Note attached when defaulting a review/impact range to `<default-branch>...HEAD` on a dirty working tree. */
+export const UNCOMMITTED_EDITS_NOTE = "Working tree has uncommitted edits outside HEAD.";
+
+/**
+ * Resolves the default branch for local reviews: `origin/HEAD` via `defaultBranch`, falling back to `main`, then
+ * `master`. Throws `CodePlumbError("no_default_branch")` when none exists.
+ */
+export function resolveDefaultBranch(root: string): string {
+  try {
+    return defaultBranch(root);
+  } catch {
+    if (branchTip(root, "main") !== undefined) return "main";
+    if (branchTip(root, "master") !== undefined) return "master";
+    throw new CodePlumbError(
+      "no_default_branch",
+      "cannot find the default branch (tried origin/HEAD, main, master): pass <base>...<head>",
+    );
+  }
+}
+
+/** True when the working tree has staged, unstaged, or untracked edits outside `HEAD`. Fails open to `false`. */
+export function hasUncommittedEdits(root: string): boolean {
+  const r = spawnSync("git", ["status", "--porcelain", "--untracked-files=normal"], {
+    cwd: root,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "ignore"],
+  });
+  return r.status === 0 && r.stdout.trim().length > 0;
+}
+
 /**
  * The commit where `head` left `base`: `git merge-base origin/<base> <head>`, or against `<base>` itself when the
  * checkout has no `origin/<base>`. `null` when git finds none, as in a shallow clone that is missing history.

@@ -4,6 +4,7 @@ import { changesTool } from "./changes.js";
 import { claimTool } from "./claim.js";
 import { conventionsTool } from "./conventions.js";
 import { findSimilarTool } from "./findSimilar.js";
+import { healthTool } from "./health.js";
 import { ignoreStatusTool } from "./ignoreStatus.js";
 import { ignoreSubmitTool } from "./ignoreSubmit.js";
 import { impactTool } from "./impact.js";
@@ -24,7 +25,9 @@ import { reviewSubmitTool } from "./reviewSubmit.js";
 import { rulesAuditStatusTool } from "./rulesAuditStatus.js";
 import { rulesAuditSubmitTool } from "./rulesAuditSubmit.js";
 import { rulesForTool } from "./rulesFor.js";
+import { rulesLintTool } from "./rulesLint.js";
 import { searchTool } from "./search.js";
+import { statsTool } from "./stats.js";
 import { submitTool } from "./submit.js";
 import { testsTool } from "./tests.js";
 import { traceTool } from "./trace.js";
@@ -63,5 +66,8 @@ export const TOOLS: Tool[] = [
   reviewSubmitTool,
   reviewDisputeTool,
   proposeChangeTool,
+  statsTool,
+  healthTool,
+  rulesLintTool,
   testsTool,
 ];

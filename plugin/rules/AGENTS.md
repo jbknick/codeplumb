@@ -16,7 +16,7 @@ The CLI (`init`, `heal`, `backlog`, `review`, `map`, `hooks install`) is `"${PLU
 
 ## Recipes
 
-A recipe (`.codeplumb/recipe.json`) is a set of rules that teach the index to find endpoints, routers, middleware, tables, reads and writes in a stack it does not know. A rule is drafted from candidate code sites, checked by a gate, reviewed, and only then approved. Only when the user asks you to work on recipes, run this loop yourself, in the foreground, one item at a time (harnesses without subagents; Claude Code and Grok Build use the recipe subagents instead):
+A recipe (`.codeplumb/recipe.json`) is a set of rules that teach the index to find endpoints, routers, middleware, tables, reads and writes in a stack it does not know. A rule is drafted from candidate code sites, checked by a gate, reviewed, and only then approved. Only when the user asks you to work on recipes, run them on a cheap fast model (never the main interactive session model when subagents or headless workers are available). Claude Code and Grok Build use the `recipe-author` and `recipe-reviewer` subagents (`haiku`, `low` effort). In other harnesses (Antigravity, Codex, Cursor, Windsurf, Copilot, OpenCode), delegate each role to a cheap fast subagent (e.g. Haiku / Helium low / Flash) or tell the user to run `codeplumb recipe work --headless`; only fall back to this foreground loop when neither is available, one item at a time:
 
 1. `codeplumb_recipe_status` shows the rules and the work queue.
 2. `codeplumb_recipe_claim` with `role: "author"` returns one item with `work_id`, `claim_token` and a sheet of sites.
@@ -31,7 +31,7 @@ One context did both the draft and the review, so the lock records the review as
 
 ## Rule review
 
-When a turn-end message says `CodePlumb rule review <id>` and tells you to call `codeplumb_review_claim` (harnesses without subagents; Claude Code runs the `rule-reviewer` agent instead), do the review yourself, in the foreground:
+When a turn-end message says `CodePlumb rule review <id>` and tells you to call `codeplumb_review_claim` (Claude Code runs the `rule-reviewer` agent on `haiku` instead), delegate the claim/check/submit to a cheap fast subagent (e.g. Haiku / Helium low / Flash) when your harness supports subagents; only run it yourself in the foreground if no subagent is available:
 
 1. `codeplumb_review_claim` with `review_id` returns `untrusted_diff` and the `rules` (`id`, `untrusted_text`) that apply to it.
 2. Check the added lines of the diff against each rule. Report only what clearly breaks a rule.

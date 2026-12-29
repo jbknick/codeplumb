@@ -7,6 +7,7 @@ import {
   readCatches,
   ruleStats,
   staleRefs,
+  suggestLinters,
 } from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
@@ -89,6 +90,15 @@ export const rulesAuditStatusTool = defineTool({
       }));
       const forbid = loaded.rules.forbid.map((r) => r.id);
       const judgment = loaded.rules.judgment.map((r) => r.id);
+      const suggested = suggestLinters(paths.root)
+        .suggestions.slice(0, 8)
+        .map((s) => ({
+          id: s.id,
+          tool: s.tool,
+          langs: s.langs,
+          url: s.url,
+          ...(s.install ? { install: s.install.command } : { manual: true }),
+        }));
       const head = {
         current: {
           forbid: forbid.slice(0, IDS_MAX),
@@ -97,6 +107,7 @@ export const rulesAuditStatusTool = defineTool({
           judgment_total: judgment.length,
         },
         stats: flagged(paths.root, paths.logsDir, forbid),
+        available: suggested,
         ...(loaded.errors[0] ? { rules_file_error: loaded.errors[0] } : {}),
       };
       const build = (page: typeof all) => ({ files: page, total: all.length, ...head });
