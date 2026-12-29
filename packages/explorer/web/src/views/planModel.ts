@@ -81,6 +81,12 @@ export function planTiles(map: MapTree, area: readonly AreaEntry[], detail: Esti
   return [...best].map(([index, confidence]) => ({ index, confidence }));
 }
 
+/** Below 1400px the inspector stays mounted but hidden while the Plan layer is on (plan.css). */
+export function inspectorHidden(): boolean {
+  const el = document.querySelector(".inspector");
+  return el !== null && getComputedStyle(el).display === "none";
+}
+
 /** What a plan id says about where the plan came from. It never holds the plan's text. */
 export function planSource(planId: string): { name: string; from: string } {
   if (planId.startsWith("plan:file:")) return { name: planId.slice("plan:file:".length), from: "from file" };

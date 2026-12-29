@@ -22,7 +22,7 @@ import { HealthOverlay } from "../views/HealthOverlay.tsx";
 import { PlanLayerToggle } from "../views/PlanLayerToggle.tsx";
 import { PlanPanel } from "../views/PlanPanel.tsx";
 import { initialColours, personColour } from "../views/personColours.ts";
-import { planTiles, viewFilters } from "../views/planModel.ts";
+import { inspectorHidden, planTiles, viewFilters } from "../views/planModel.ts";
 import { useReviewFocus } from "../views/reviewFocus.ts";
 import {
   focusedChange,
@@ -208,6 +208,10 @@ export function TreemapCanvas({
   const lastLayout = useRef<LastLayout | null>(null);
   /** Set by the Re-layout button: the next layout starts from scratch instead of keeping the last one. */
   const fromScratch = useRef(false);
+  /** A re-layout asked for only because the canvas changed size is dropped once the reader has the camera. */
+  const forSize = useRef(false);
+  const holdsCamera = useRef<() => boolean>(() => false);
+  const shownKey = useRef<string | null>(null);
   const routeKey = JSON.stringify([view, route.focus, route.level, filters, layoutHint]);
   const ui = useMapView();
   // Team layer: on the project map only, and only while the cache says it is available and the switch is on.
@@ -314,6 +318,8 @@ export function TreemapCanvas({
         last.routeKey === routeKey &&
         (last.generation < generation || last.kept);
       fromScratch.current = false;
+      const resized = forSize.current;
+      forSize.current = false;
       const keep: KeepLayout | undefined =
         keepIt && last ? keepFrom(last.ids, last.map, (i) => last.roots[i] === true) : undefined;
       const job = runLayout({ ...layoutInputFor(scene, layoutHint, null, undefined, viewport), keep });
@@ -321,6 +327,9 @@ export function TreemapCanvas({
       job.promise.then(
         (result) => {
           if (!alive) return;
+          // Zoomed, dragged or pressed while it was being made: showing it would move what is under the pointer.
+          if (resized && shownKey.current === sceneKey && holdsCamera.current()) return;
+          shownKey.current = sceneKey;
           if (result.map) {
             lastLayout.current = {
               routeKey,
@@ -892,6 +901,7 @@ export function TreemapCanvas({
     };
 
     let drag: { x: number; y: number; tx: number; ty: number; moved: boolean; id: number } | null = null;
+    holdsCamera.current = () => userMoved || drag !== null;
     const onDown = (e: PointerEvent) => {
       if (e.button !== 0) return;
       drag = { x: e.clientX, y: e.clientY, tx: cam.tx, ty: cam.ty, moved: false, id: e.pointerId };
@@ -951,6 +961,12 @@ export function TreemapCanvas({
       if (cell === null && hoverEdge) return;
       callbacks.current.onSelect(cell === null ? null : realId(cell));
     };
+    // The browser took the pointer back (a touch that became a gesture): the press is over and selects nothing.
+    const onCancel = (e: PointerEvent) => {
+      if (!drag) return;
+      drag = null;
+      box.releasePointerCapture?.(e.pointerId);
+    };
     const onLeave = () => {
       setTooltip(null);
       setHoverEdge(null);
@@ -974,6 +990,7 @@ export function TreemapCanvas({
     box.addEventListener("pointerdown", onDown);
     box.addEventListener("pointermove", onMove);
     box.addEventListener("pointerup", onUp);
+    box.addEventListener("pointercancel", onCancel);
     box.addEventListener("pointerleave", onLeave);
     box.addEventListener("dblclick", onDouble);
     box.addEventListener("wheel", onWheel, { passive: false });
@@ -1067,6 +1084,7 @@ export function TreemapCanvas({
     // A canvas that changed size a lot (the inspector opened, the window was resized) gets a layout made for its
     // new size, so titles and gaps keep their readable size. Otherwise the camera just refits.
     let relayoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let sized = size();
     const resizeObserver = new ResizeObserver(() => {
       setTooltip(null);
       const { w, h } = size();
@@ -1078,10 +1096,30 @@ export function TreemapCanvas({
         h > 0 &&
         (!made || Math.abs(fw - made.w) / made.w > 0.12 || Math.abs(fh - made.h) / made.h > 0.12);
       if (!userMoved) doFit(false);
-      else requestDraw();
+      else {
+        // What was in the middle (a selected node) stays in the middle. On every resize, so that opening a panel and
+        // closing it again ends where it began.
+        const from = animTarget ?? cam;
+        const dx = (w - sized.w) / 2;
+        const dy = (h - sized.h) / 2;
+        cancelAnimationFrame(anim);
+        animTarget = null;
+        delete box.dataset.moving;
+        if (drag) {
+          drag.tx += dx;
+          drag.ty += dy;
+        }
+        setCam({ scale: from.scale, tx: from.tx + dx, ty: from.ty + dy });
+      }
+      sized = { w, h };
       if (changed && !userMoved) {
         clearTimeout(relayoutTimer);
-        relayoutTimer = setTimeout(() => setTick((t) => t + 1), 160);
+        relayoutTimer = setTimeout(() => {
+          // The same rule before the work starts: a zoom or a press since the resize keeps this layout.
+          if (holdsCamera.current()) return;
+          forSize.current = true;
+          setTick((t) => t + 1);
+        }, 160);
       }
     });
     resizeObserver.observe(box);
@@ -1107,6 +1145,7 @@ export function TreemapCanvas({
       box.removeEventListener("pointerdown", onDown);
       box.removeEventListener("pointermove", onMove);
       box.removeEventListener("pointerup", onUp);
+      box.removeEventListener("pointercancel", onCancel);
       box.removeEventListener("pointerleave", onLeave);
       box.removeEventListener("dblclick", onDouble);
       box.removeEventListener("wheel", onWheel);
@@ -1202,7 +1241,8 @@ export function TreemapCanvas({
       if (e.key === "+" || e.key === "=") engine.current?.zoom(1.6);
       else if (e.key === "-" || e.key === "_") engine.current?.zoom(1 / 1.6);
       else if (e.key === "0") engine.current?.fit(true);
-      else if (e.key === "Escape") callbacks.current.onSelect(null);
+      // With the inspector hidden behind the Plan layer, Escape leaves the selection that its panel names.
+      else if (e.key === "Escape" && !inspectorHidden()) callbacks.current.onSelect(null);
       else return;
       e.preventDefault();
     };
@@ -1284,7 +1324,7 @@ export function TreemapCanvas({
 
   return (
     <div
-      className={teamOn || planOn ? "gc gc-map team-on" : "gc gc-map"}
+      className={planOn ? "gc gc-map team-on plan-on" : teamOn ? "gc gc-map team-on" : "gc gc-map"}
       ref={wrapRef}
       data-testid="graph-canvas"
     >

@@ -20,7 +20,7 @@ import { useStore } from "./store.tsx";
 import { drillPatch } from "./views/drill.ts";
 import "./canvases.ts";
 import "./views/index.ts";
-import { viewFilters } from "./views/planModel.ts";
+import { inspectorHidden, viewFilters } from "./views/planModel.ts";
 
 /** Rows one side of the ego view may have, from the room the canvas leaves (see canvas/bowtieLayout.ts): about 30px a row. */
 export function egoMaxRows(innerHeight: number): number {
@@ -100,7 +100,7 @@ export function App() {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== "Escape" || isInputFocused(e.target)) return;
       const cur = escapeRef.current;
-      if (cur.sel) {
+      if (cur.sel && !inspectorHidden()) {
         e.preventDefault();
         cur.selectNode(null);
       } else if (cur.filtersOpen) {

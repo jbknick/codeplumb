@@ -125,6 +125,12 @@ export function drawPlanLayer(
   ctx.textAlign = "left";
   ctx.lineJoin = "round";
   const rects = plan.tiles.map((t) => rectOfTile(t.index));
+  const text = (i: number): string => {
+    const t = plan.tiles[i] as { index: number; confidence: number };
+    return `${label(t.index)} · ${t.confidence.toFixed(2)}`;
+  };
+  ctx.font = `700 11px ${font}`;
+  const fits = rects.map((r, i) => r.h >= 22 && ctx.measureText(text(i)).width <= r.w - 10);
   for (const [i, { index, confidence }] of plan.tiles.entries()) {
     const r = rects[i] as Rect;
     const step = confidenceStep(confidence);
@@ -140,18 +146,16 @@ export function drawPlanLayer(
     ctx.setLineDash(step === 1 ? [5, 4] : []);
     ctx.strokeRect(r.x + 1, r.y + 1, Math.max(1, r.w - 2), Math.max(1, r.h - 2));
     ctx.setLineDash([]);
-    const text = `${label(index)} · ${confidence.toFixed(2)}`;
+    // A tile around another labeled one (a file around one of its functions) would print over that label.
     ctx.font = `700 11px ${font}`;
-    // A tile around another tile of the area (a file around one of its functions) would print over its label.
-    const encloses = rects.some((o, j) => j !== i && inside(o, r));
-    if (encloses || r.h < 22 || ctx.measureText(text).width > r.w - 10) continue;
+    if (!fits[i] || rects.some((o, j) => j !== i && fits[j] && inside(o, r))) continue;
     tile.labelled = true;
     ctx.globalAlpha = a;
     ctx.lineWidth = 4;
     ctx.strokeStyle = colours.surface;
-    ctx.strokeText(text, r.x + 6, r.y + r.h - 8);
+    ctx.strokeText(text(i), r.x + 6, r.y + r.h - 8);
     ctx.fillStyle = colours.text;
-    ctx.fillText(text, r.x + 6, r.y + r.h - 8);
+    ctx.fillText(text(i), r.x + 6, r.y + r.h - 8);
   }
   ctx.restore();
   return drawn;
