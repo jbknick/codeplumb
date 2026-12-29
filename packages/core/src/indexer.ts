@@ -1267,6 +1267,15 @@ async function indexOneRepo(
       // A file whose working row was just dropped (its content is main's again) changed back, so its importers did too.
       const changedIds = [...written, ...markDeleted, ...clearWorking];
       for (const id of store.effectiveImporters(changedIds)) enqueue(id);
+      if (fastTargeted) {
+        // An existing working row may have dropped its import of a file that was just restored (so effectiveImporters
+        // no longer lists it); re-check live working rows so they regain the edge and drop back to main (#40).
+        for (const r of store.db
+          .prepare("SELECT id FROM files WHERE layer = 'working' AND repo = ? AND deleted = 0")
+          .all(repo) as { id: string }[]) {
+          enqueue(r.id);
+        }
+      }
       for (const id of opts.reresolve ?? []) enqueue(makeFileId(repo, id));
       for (const id of store.filesWithAdapterOutput()) enqueue(id);
       for (const id of [...routeEdges.keys(), ...routeNodes.keys()]) enqueue(id);
