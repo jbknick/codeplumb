@@ -19,7 +19,7 @@ import { type FlaggedRule, flaggedRules, flagText } from "./work.js";
 
 /** Sites a group needs to be a candidate; a SQL text or a schema file is a candidate on its own. */
 export const MIN_SITES = 3;
-const SINGLE_SITE_PROBES = new Set(["sql-text", "schema-block"]);
+const SINGLE_SITE_PROBES = new Set(["sql-text", "schema-block", "schema-decl"]);
 const EXAMPLES = 3;
 
 export interface RecipeCandidate {
