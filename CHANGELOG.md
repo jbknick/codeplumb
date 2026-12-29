@@ -2,6 +2,16 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.24.0 - 2026-12-29
+
+New: anonymous usage analytics, on unless you opt out. `init` asks, and an existing install shows one notice; nothing is sent before that. Turn them off with `codeplumb telemetry off`, `CODEPLUMB_TELEMETRY=off` or `DO_NOT_TRACK=1`. No index rebuild. Protocol stays at 10.
+
+- Usage analytics count which CodePlumb tools and commands run and how often tools fail, with a fixed error code, under a random install ID. If you are signed in to CodePlumb Teams, your organization's short name is included. Never code, paths, repository names, prompts, tool arguments, your name or your email. They are off in CI. The README's Usage analytics section lists every field.
+- New `codeplumb telemetry [status|on|off]`.
+- `rules.json` takes lint rules, and `codeplumb rules lint` runs the linters you have installed after you say yes at a terminal, once per repository on each machine.
+- A plan's estimated change area shows on the project map, where you can edit and confirm it.
+- The `map` and `origin` skills load again in agents that parse their frontmatter strictly.
+
 ## 0.23.0 - 2026-12-28
 
 Store schema 36: the index is rebuilt once on first use. Descriptions, labels, ignores and waiting reviews are kept; embeddings must be made again with `codeplumb embed`. Protocol stays at 10.
