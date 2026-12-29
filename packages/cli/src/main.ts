@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Command } from "commander";
+import { registerAudit } from "./commands/audit.js";
 import { registerBacklog } from "./commands/backlog.js";
 import { registerBaseline } from "./commands/baseline.js";
 import { registerChanges } from "./commands/changes.js";
@@ -43,6 +44,7 @@ const { version } = JSON.parse(readFileSync(pluginJson, "utf8")) as { version: s
 
 const program = new Command().name("codeplumb").version(version);
 registerInit(program);
+registerAudit(program);
 registerHeal(program);
 registerIndex(program);
 registerMap(program);
