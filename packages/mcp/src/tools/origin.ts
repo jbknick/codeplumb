@@ -1,8 +1,10 @@
 import {
   buildOriginReport,
+  huntErrorOrigin,
   OriginError,
   type OriginRequest,
   originErrorMessage,
+  renderHuntText,
   renderOriginText,
   resolveOriginRequest,
 } from "@codeplumb/core";
@@ -57,6 +59,24 @@ export const originTool = defineTool({
       .boolean()
       .optional()
       .describe("the uncommitted work in the working tree (the default when no pr or range is given)"),
+    error: z
+      .string()
+      .min(1)
+      .max(256 * 1024)
+      .optional()
+      .describe("error-driven bug hunt: runtime error message or stack trace text"),
+    failing_tests: z
+      .array(z.string().min(1).max(500))
+      .max(50)
+      .optional()
+      .describe("error-driven bug hunt: repo-relative failing test paths"),
+    lookback: z
+      .number()
+      .int()
+      .min(1)
+      .max(100)
+      .optional()
+      .describe("error-driven bug hunt: number of recent commits to intersect (default 30)"),
     max_seconds: z
       .number()
       .int()
@@ -66,6 +86,31 @@ export const originTool = defineTool({
       .describe(`time the history phase may take, 1 to 600 (default ${DEFAULT_MAX_SECONDS})`),
   },
   async run(args, { paths, store, version }) {
+    const huntMode =
+      args.error !== undefined || (args.failing_tests !== undefined && args.failing_tests.length > 0);
+    if (huntMode) {
+      if (
+        args.pr !== undefined ||
+        args.base !== undefined ||
+        args.head !== undefined ||
+        args.working === true
+      ) {
+        return {
+          error: "bad_arguments",
+          message: "Do not mix error or failing_tests with pr, base, head, or working.",
+        };
+      }
+      const report = huntErrorOrigin(paths, store, {
+        ...(args.error !== undefined ? { error: args.error } : {}),
+        ...(args.failing_tests !== undefined ? { failingTests: args.failing_tests } : {}),
+        ...(args.lookback !== undefined ? { lookback: args.lookback } : {}),
+      });
+      return {
+        mode: "error_hunt",
+        report,
+        text: renderHuntText(report, { titles: false }),
+      };
+    }
     const request = requestOf(args);
     if (typeof request === "string") return { error: "bad_arguments", message: request };
     try {

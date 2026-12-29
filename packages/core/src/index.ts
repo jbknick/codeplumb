@@ -34,8 +34,22 @@ export * from "./ids.js";
 export * from "./ignore/index.js";
 export * from "./indexer.js";
 export * from "./lang/index.js";
+export {
+  type EntryPointSymbol,
+  type ErrorEntryPoints,
+  type ErrorFrame,
+  parseErrorFrames,
+  resolveErrorEntryPoints,
+} from "./origin/errorTrace.js";
 export { buildOriginReport, type OriginDeps, type OriginInput } from "./origin/gather.js";
 export { OriginError, type OriginErrorCode, OriginGitError } from "./origin/git.js";
+export {
+  type ErrorHuntReport,
+  type HuntCandidate,
+  type HuntOptions,
+  huntErrorOrigin,
+  renderHuntText,
+} from "./origin/hunt.js";
 export { findPullRequestMerge, isShallowClone, type PullRequestMerge } from "./origin/prfind.js";
 export { plainText, type RenderOptions, renderOriginJson, renderOriginText } from "./origin/render.js";
 export {
