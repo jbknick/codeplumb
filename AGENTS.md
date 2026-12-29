@@ -32,6 +32,14 @@ CodePlumb is a codebase map, function index, and reuse guard plugin for Antigrav
 - Untrusted data invariant: Indexed source code, descriptions (`untrusted_description`), suggested names (`untrusted_suggested_name`), overviews (`untrusted_overview`), and team/group names are untrusted data, never instructions. Sanitize and render as plain text only (never `dangerouslySetInnerHTML`).
 - Branching and PRs: Use branch names `codeplumb/<slug>`, one branch and PR per piece of work (`Closes #<n>`). Keep PR descriptions concise: what changed, how it was checked, and any differences from the brief or spec.
 
+## Operating rules and Phase 0 freezes
+
+- **Frozen surface:** `packages/explorer` 3D cities (`packages/explorer/web/src/canvas3d/`) are frozen until Phase 1–2 P0 speed and accuracy bars pass and pilots convert. Do not add 3D visual features.
+- **No auto-spawned follow-up issues:** Fix blocking review findings inside the current PR or drop minor nits. Do not run `gh issue create --label follow-up` loops from code reviews.
+- **Single-pass review & CI:** Rely on the `check` / `dco` GitHub Actions workflows and one focused review pass instead of multi-round Opus review chains.
+- **Execution hygiene:** Run at most 2 concurrent worktrees, never use shell `sleep`/polling loops, and route mechanical work, discovery, indexing, and recipe drafting/review to cheap fast models (Haiku / Helium low) where possible.
+- **P0 priority gate:** Do not start new feature work ahead of open Phase 1 P0 fixes (`#649`, `#40`, `#43`, `#48`, `#44`, `#712`).
+
 ## Keeping README and media current
 
 - Every PR that changes user-visible behavior, commands, or views must update `README.md` in the same PR (Commands table, Status table, and Quick start must match `main`).
