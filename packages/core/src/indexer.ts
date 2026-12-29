@@ -138,6 +138,11 @@ export interface IndexOptions {
   runIndexers?: boolean;
   /** Read the parse cache in the data directory but never write, migrate or prune it (the cross-repo base pass). */
   parseCacheReadOnly?: boolean;
+  /**
+   * Internal, for `withRecipeStore`: skip SCIP, hashing, inferred edges, probes, FTS and manifest edges, storing only
+   * files, symbols, and adapter nodes/edges.
+   */
+  recipeOnly?: boolean;
 }
 
 const READ_CONCURRENCY = 16;
@@ -527,7 +532,14 @@ async function indexOneRepo(
   const { config, workspaces } = known.get(repo) as KnownRepo;
 
   // 1. Which files exist, and which of them are targets of this run.
+  const prof = process.env.CODEPLUMB_PROFILE === "1";
+  const pTimes: Record<string, number> = {};
+  const pAdd = (k: string, dt: number): void => {
+    if (prof) pTimes[k] = (pTimes[k] ?? 0) + dt;
+  };
+  let p0 = prof ? performance.now() : 0;
   const discovered = discoverFiles(paths, config, workspaces);
+  pAdd("discover", prof ? performance.now() - p0 : 0);
   const entries = new Map<string, Entry>();
   for (const d of discovered) {
     entries.set(d.path, {
@@ -566,10 +578,14 @@ async function indexOneRepo(
 
   // 2. Read (bounded concurrency) and parse everything the resolver needs.
   const list = [...entries.values()].sort((a, b) => cmp(a.path, b.path));
+  p0 = prof ? performance.now() : 0;
   const read = await mapPool(list, READ_CONCURRENCY, (e) => readEntry(root, e, sources));
+  pAdd("readFiles", prof ? performance.now() - p0 : 0);
   const present = read.filter((e) => e.source !== undefined);
   const parsed = new LazyParsedMap();
+  p0 = prof ? performance.now() : 0;
   const cached = cache?.loadAll();
+  pAdd("cacheLoad", prof ? performance.now() - p0 : 0);
   const fresh: { key: string; hash: string; data: string }[] = [];
   let parsedCount = 0;
   for (const e of present) {
@@ -580,11 +596,17 @@ async function indexOneRepo(
       parsed.setRaw(e.id, hit.data);
       continue;
     }
+    const tP = prof ? performance.now() : 0;
     const pf = parseFile(repo, e.path, e.source as string);
+    pAdd("parseFile", prof ? performance.now() - tP : 0);
     parsed.set(e.id, pf);
+    const tE = prof ? performance.now() : 0;
     fresh.push({ key: e.id, hash: `${repo}\n${e.contentHash}`, data: encodeParsed(pf) });
+    pAdd("encodeParsed", prof ? performance.now() - tE : 0);
   }
+  p0 = prof ? performance.now() : 0;
   cache?.save(fresh);
+  pAdd("cacheSave", prof ? performance.now() - p0 : 0);
 
   const resolver = createLangResolver({
     root,
@@ -611,8 +633,10 @@ async function indexOneRepo(
     path.resolve(root, f),
   );
   let preciseRuns: PreciseRun[] | undefined;
+  const recipeOnly = opts.recipeOnly === true;
   // CODEPLUMB_PRECISE=off has the effect of `precise.mode: "off"` (the test suite sets it so no real indexer runs).
   if (
+    !recipeOnly &&
     scipRaw === undefined &&
     opts.precise !== false &&
     config.precise?.mode !== "off" &&
@@ -693,6 +717,7 @@ async function indexOneRepo(
   // main-layer run runs clj-kondo and caches the analysis; other runs read the cache, per file while its hash still
   // matches. A missing or failing clj-kondo keeps the Clojure resolver's edges and never fails the run.
   if (
+    !recipeOnly &&
     scipRaw === undefined &&
     opts.precise !== false &&
     config.precise?.mode !== "off" &&
@@ -778,6 +803,7 @@ async function indexOneRepo(
   // The recipe of the tree being indexed: the main layer reads it from HEAD, the working layer from disk.
   const recipe =
     opts.recipe ?? loadRecipe(root, { layer }, { requireApproval: config.recipes.requireApproval });
+  p0 = prof ? performance.now() : 0;
   const routes = runAdapters(
     {
       root,
@@ -797,6 +823,7 @@ async function indexOneRepo(
     },
     opts.adapters,
   );
+  pAdd("adapters", prof ? performance.now() - p0 : 0);
   const routeEdges = groupByFile(routes.edges);
   const routeNodes = groupByFile(routes.nodes);
 
@@ -890,7 +917,7 @@ async function indexOneRepo(
   // fts_symbols has no index on symbol_id (UNINDEXED column), so a per-symbol delete scans the whole
   // table. A full main index therefore rebuilds the table in one pass, carrying over any
   // description-derived columns, instead of upserting symbol by symbol.
-  const rebuildFts = full && layer === "main";
+  const rebuildFts = full && layer === "main" && !recipeOnly;
   const prevFts = new Map<string, { suggested: string; behavior: string; terms: string }>();
   const ftsInsert = store.db.prepare(
     `INSERT INTO fts_symbols(symbol_id, name_tokens, suggested_name, path, behavior, search_terms)
@@ -958,6 +985,8 @@ async function indexOneRepo(
     ).map((r) => r.id);
 
   const workspaceById = new Map(workspaces.map((w) => [w.id, w]));
+  const EMPTY_MINHASH = new Uint32Array(64);
+  const EMPTY_NEAR = new Uint32Array(0);
   const writeOne = (e: Entry): void => {
     const pf = parsed.get(e.id) as ParsedFile;
     const source = e.source as string;
@@ -976,20 +1005,30 @@ async function indexOneRepo(
       complexity: 1,
       stmtCount: 0,
     }));
+    const tH = prof ? performance.now() : 0;
     const symbols: SymbolRecord[] = [...pf.symbols, ...made].map((s) => {
-      const body = pf.bodies.get(s.id);
+      const body = recipeOnly ? undefined : pf.bodies.get(s.id);
       const h = body
         ? hashSymbol(source, body, e.path)
         : {
             exactHash: "",
             renamedHash: "",
             shapeHash: "",
-            minhash: new Uint32Array(64),
-            nearMinhash: new Uint32Array(0),
+            minhash: EMPTY_MINHASH,
+            nearMinhash: EMPTY_NEAR,
           };
       return { ...s, lang, ...h };
     });
-    const edges = [...edgesOf(e.id), ...(routeEdges.get(e.id) ?? [])];
+    pAdd("hashSymbol", prof ? performance.now() - tH : 0);
+    const tEd = prof ? performance.now() : 0;
+    const edges = recipeOnly
+      ? (routeEdges.get(e.id) ?? [])
+      : [...edgesOf(e.id), ...(routeEdges.get(e.id) ?? [])];
+    if (prof) {
+      const dt = performance.now() - tEd;
+      pAdd("edgesOf", dt);
+      pAdd(`edges:${lang}`, dt);
+    }
     const file: FileRecord = {
       id: e.id,
       path: e.path,
@@ -1003,38 +1042,49 @@ async function indexOneRepo(
     };
     // Rows of symbols this write drops. On the working layer a symbol that main still has keeps its row (main's
     // copy is still in the store); one that only the old working row had is gone for good.
-    const old = rebuildFts ? [] : oldFtsIds(layer, e.id);
+    const old = rebuildFts || recipeOnly ? [] : oldFtsIds(layer, e.id);
+    const tRf = prof ? performance.now() : 0;
     store.replaceFile(layer, file, symbols, edges, routeNodes.get(e.id) ?? []);
-    // Probe sites (spec section 9) are written for every TypeScript and Go file, recipe or not, and replaced with it.
-    const ws = workspaceById.get(e.workspaceId);
-    store.replaceSites(
-      layer,
-      repo,
-      e.id,
-      ws
-        ? probeSourceFile({
-            fileId: e.id,
-            path: e.path,
-            source,
-            ws,
-            parsed: pf,
-            parsedOf: (id) => parsed.get(id),
-            resolver,
-            program: lang === "typescript" ? parseProgram(e.path, source) : null,
-          })
-        : [],
-    );
-    const keep = new Set(symbols.map((s) => s.id));
-    if (layer === "working" && old.length > 0) for (const id of oldFtsIds("main", e.id)) keep.add(id);
-    for (const id of old) if (!keep.has(id)) ftsRemove(id);
-    for (const s of symbols) {
-      const nameTokens = splitIdentifier(s.name).join(" ");
-      if (rebuildFts) {
-        const p = prevFts.get(s.id);
-        ftsInsert.run(s.id, nameTokens, p?.suggested ?? "", e.path, p?.behavior ?? "", p?.terms ?? "");
-      } else {
-        ftsUpsert(s.id, [nameTokens, "", e.path, "", ""]);
+    pAdd("replaceFile", prof ? performance.now() - tRf : 0);
+    if (!recipeOnly) {
+      // Probe sites (spec section 9) are written for every TypeScript and Go file, recipe or not, and replaced with it.
+      const ws = workspaceById.get(e.workspaceId);
+      const tPr = prof ? performance.now() : 0;
+      const probeProg = ws && lang === "typescript" ? parseProgram(e.path, source) : null;
+      pAdd("probeParseProgram", prof ? performance.now() - tPr : 0);
+      const tPs = prof ? performance.now() : 0;
+      store.replaceSites(
+        layer,
+        repo,
+        e.id,
+        ws
+          ? probeSourceFile({
+              fileId: e.id,
+              path: e.path,
+              source,
+              ws,
+              parsed: pf,
+              parsedOf: (id) => parsed.get(id),
+              resolver,
+              program: probeProg,
+            })
+          : [],
+      );
+      pAdd("probeAndReplaceSites", prof ? performance.now() - tPs : 0);
+      const tFt = prof ? performance.now() : 0;
+      const keep = new Set(symbols.map((s) => s.id));
+      if (layer === "working" && old.length > 0) for (const id of oldFtsIds("main", e.id)) keep.add(id);
+      for (const id of old) if (!keep.has(id)) ftsRemove(id);
+      for (const s of symbols) {
+        const nameTokens = splitIdentifier(s.name).join(" ");
+        if (rebuildFts) {
+          const p = prevFts.get(s.id);
+          ftsInsert.run(s.id, nameTokens, p?.suggested ?? "", e.path, p?.behavior ?? "", p?.terms ?? "");
+        } else {
+          ftsUpsert(s.id, [nameTokens, "", e.path, "", ""]);
+        }
       }
+      pAdd("ftsInsert", prof ? performance.now() - tFt : 0);
     }
     written.add(e.id);
     result.files++;
@@ -1057,16 +1107,20 @@ async function indexOneRepo(
   // The text pass of the probes (`.sql` text and schema blocks of non-source files): every file of a full run, and a
   // targeted run that names a non-source file. Rule statistics are those of this run's recipe adapter.
   const textTouched = (opts.files ?? []).some((raw) => !languageOfPath(raw.split(path.sep).join("/")));
-  store.tx(() => {
-    if (full || textTouched) {
-      const textSites = listProbeTextFiles(root, (p) => languageOfPath(p) !== undefined).flatMap((f) =>
-        probeTextFile(makeFileId(repo, f.path), workspaceForPath(workspaces, f.path).id, f.path, f.text),
-      );
-      store.replaceTextSites(layer, repo, textSites);
-    }
-    store.replaceRuleStats(layer, repo, routes.ruleStats ?? []);
-    saveTimedOutRules(store, layer, repo, routes.timedOut ?? []);
-  });
+  if (!recipeOnly) {
+    p0 = prof ? performance.now() : 0;
+    store.tx(() => {
+      if (full || textTouched) {
+        const textSites = listProbeTextFiles(root, (p) => languageOfPath(p) !== undefined).flatMap((f) =>
+          probeTextFile(makeFileId(repo, f.path), workspaceForPath(workspaces, f.path).id, f.path, f.text),
+        );
+        store.replaceTextSites(layer, repo, textSites);
+      }
+      store.replaceRuleStats(layer, repo, routes.ruleStats ?? []);
+      saveTimedOutRules(store, layer, repo, routes.timedOut ?? []);
+    });
+    pAdd("textSites", prof ? performance.now() - p0 : 0);
+  }
 
   store.tx(() => {
     for (const id of clearWorking) store.clearWorking(id);
@@ -1076,7 +1130,9 @@ async function indexOneRepo(
     }
 
     // Importers: files we did not write whose resolved edges differ from the effective ones.
-    if (full && layer === "working") {
+    if (recipeOnly) {
+      // Recipe-only runs already wrote every file's adapter nodes and edges.
+    } else if (full && layer === "working") {
       // A whole-tree working run has no edited set to start from: every file is checked.
       const eff = new Map<string, EdgeRecord[]>();
       for (const ed of store.effectiveEdges()) {
@@ -1194,6 +1250,13 @@ async function indexOneRepo(
     if (run) run.kept = (run.kept ?? 0) + kept;
   }
   result.ms = Math.round(performance.now() - t0);
+  if (prof) {
+    const line = Object.entries(pTimes)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `${k}=${Math.round(v)}ms`)
+      .join(" ");
+    process.stderr.write(`profile[indexOneRepo:${repo}]: total=${result.ms}ms ${line}\n`);
+  }
   return result;
 }
 
