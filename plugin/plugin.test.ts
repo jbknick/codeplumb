@@ -202,8 +202,8 @@ describe("recipe agents (#93)", () => {
     const { data } = frontmatter(read(file));
     expect(data).toMatchObject({
       name,
-      model: "sonnet",
-      effort: "medium",
+      model: "haiku",
+      effort: "low",
       background: "true",
       maxTurns: "40",
     });

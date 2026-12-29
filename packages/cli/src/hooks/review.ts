@@ -40,11 +40,11 @@ export function hasReviewWork(paths: CodePlumbPaths, session: string): boolean {
   return Object.keys(readReviewFiles(paths, session)).length > 0;
 }
 
-/** Only Claude Code is known to run a plugin subagent; every other host does the review itself. */
+/** Only Claude Code is known to run a plugin subagent; other hosts delegate to a cheap fast subagent if available. */
 export function requestText(host: HookHost | undefined, id: string): string {
   if (host === "claude" || host === undefined)
     return `CodePlumb rule review ${id}: run the codeplumb:rule-reviewer agent with review id ${id}, then fix every finding it reports before finishing. If a finding is wrong, call codeplumb_review_dispute with the reason instead of changing code.`;
-  return `CodePlumb rule review ${id}: call codeplumb_review_claim with id ${id}, check the diff against each rule yourself, then call codeplumb_review_submit, and fix or dispute each finding (codeplumb_review_dispute with the reason).`;
+  return `CodePlumb rule review ${id}: delegate to a cheap fast subagent (Haiku / Helium low / Flash) if available, otherwise run yourself: call codeplumb_review_claim with id ${id}, check the diff against each rule, call codeplumb_review_submit, and fix or dispute each finding (codeplumb_review_dispute with the reason).`;
 }
 
 /** The findings a review stored and nobody fixed or disputed. Reviewer-written text is cleaned and cut. */

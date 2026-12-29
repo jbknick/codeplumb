@@ -125,7 +125,10 @@ export function renderAuthorSheet(sheet: unknown, rejected: readonly DraftReject
   const lines = ["=== RECIPE WORK SHEET author ===", JSON.stringify(sheet, null, 1)];
   if (rejected.length > 0) {
     lines.push("", "=== PREVIOUS ATTEMPT REJECTED ===");
-    for (const r of rejected) lines.push(`rule ${r.rule_id}: gate ${r.gate}: ${r.fix}`);
+    for (const r of rejected) {
+      const details = r.schema_errors && r.schema_errors.length > 0 ? ` (${r.schema_errors.join("; ")})` : "";
+      lines.push(`rule ${r.rule_id}: gate ${r.gate}: ${r.fix}${details}`);
+    }
   }
   return `${lines.join("\n")}\n`;
 }

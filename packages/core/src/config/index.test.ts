@@ -84,12 +84,12 @@ test("defaults match spec section 5", () => {
           "model": "sonnet",
         },
         "recipe.draft": {
-          "effort": "medium",
-          "model": "sonnet",
+          "effort": "low",
+          "model": "haiku",
         },
         "recipe.review": {
-          "effort": "medium",
-          "model": "sonnet",
+          "effort": "low",
+          "model": "haiku",
         },
       },
       "workspaces": {
