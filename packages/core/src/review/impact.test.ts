@@ -335,6 +335,28 @@ describe("text summary of the reachable tier and hubs", () => {
     );
   });
 
+  it("preloaded ConsumerGraph matches unpreloaded per-node lookups identically (#43)", async () => {
+    const { fx, paths, store } = await setup();
+    changeButtonSignature(fx);
+    const diff = await reviewDiff(paths, "main", "feature");
+    const preloaded = computeImpact(store, diff.changes, {
+      files: diff.files.map((f) => f.path),
+      reachable: true,
+    });
+    const unpreloaded = computeImpact(store, diff.changes, {
+      files: diff.files.map((f) => f.path),
+      reachable: false,
+    });
+    // Everything outside the reachable tier (risk, crossings, hop callers, direct & potential consumers) matches.
+    expect(preloaded.risk).toEqual(unpreloaded.risk);
+    expect(preloaded.crossings).toEqual(unpreloaded.crossings);
+    expect(preloaded.callersByHop).toEqual(unpreloaded.callersByHop);
+    expect(preloaded.notes.filter((n) => !n.includes("reachable"))).toEqual(unpreloaded.notes);
+    expect(preloaded.consumers.map((c) => ({ direct: c.direct, potential: c.potential }))).toEqual(
+      unpreloaded.consumers.map((c) => ({ direct: c.direct, potential: c.potential })),
+    );
+  });
+
   it("does not warn on a removed export when its callers were updated or deleted in the same PR", async () => {
     const { fx, paths, store } = await setup((f) => {
       write(f, "packages/utils/src/onlyUsed.ts", "export function onlyFn(): number { return 1; }\n");

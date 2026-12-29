@@ -2,11 +2,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkImports } from "../advice/imports.js";
 import { findDuplicates } from "../dup/engine.js";
-import { isSymId, fileId as makeFileId, pathOfFileId } from "../ids.js";
+import { isSymId, pathOfFileId } from "../ids.js";
 import { parseFile } from "../lang/index.js";
 import { dialectOf } from "../lang/typescript/dialect.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
+import { readBlobs } from "../suppress/base.js";
 import {
   type ChangeConsumers,
   type Consumer,
@@ -108,12 +109,20 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
   const seedSet = new Set(seeds);
 
   const g = new ConsumerGraph(store);
+  // Preload graph edges, symbol metadata and client directives once before per-change lookups (when reachable is on,
+  // or whenever there are multiple changes/files to inspect).
+  const reachableOn = opts.reachable ?? true;
+  const cap = opts.reachableCap ?? REACHABLE_NODE_CAP;
+  if (reachableOn && (sources.length > 0 || (opts.files?.length ?? 0) > 0)) g.preload();
+
   // Hop 1: every direct consumer of a changed symbol (all consumer edge kinds, plus importers of an exported change's
   // file that no symbol of theirs already stands for; see `directConsumers`).
   const directBy = new Map<SymbolChange, Map<string, Set<UseKind>>>();
+  const directDetailBy = new Map<SymbolChange, Map<string, DirectUse>>();
   const directUse = new Map<string, DirectUse>();
   for (const c of sources) {
     const uses = directConsumerUses(g, c);
+    directDetailBy.set(c, uses);
     directBy.set(c, new Map([...uses].map(([id, u]) => [id, u.uses])));
     for (const [id, u] of uses) {
       const prior = directUse.get(id);
@@ -123,10 +132,6 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
       } else directUse.set(id, { uses: new Set(u.uses), high: u.high });
     }
   }
-  // Past the first hop the walk reads the whole graph from memory: one query instead of one per node.
-  const reachableOn = opts.reachable ?? true;
-  const cap = opts.reachableCap ?? REACHABLE_NODE_CAP;
-  if (reachableOn && directUse.size > 0) g.preload();
 
   const seen = new Set<string>(seeds);
   const callersByHop: Impact["callersByHop"] = [];
@@ -210,7 +215,7 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
   }
 
   const missing = sources.filter(
-    (c) => !(c.after && store.getSymbol(c.after.id)) && !(c.before && store.getSymbol(c.before.id)),
+    (c) => !(c.after && g.hasSymbol(c.after.id)) && !(c.before && g.hasSymbol(c.before.id)),
   );
   if (missing.length > 0) {
     notes.push(
@@ -219,9 +224,7 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
   }
 
   const importedByTest = (path: string): boolean =>
-    store
-      .effectiveEdges({ dst: makeFileId(store.repo(), path), kind: ["imports"] })
-      .some((e) => isTestFile(pathOfFileId(e.src)));
+    g.incoming(g.fileId(path)).some((n) => n.kind === "imports" && isTestFile(pathOfFileId(n.src)));
   const functions = sources.filter((c) => {
     const side = c.after ?? c.before;
     return side !== undefined && FUNCTION_LIKE.has(side.kind) && !isTestFile(side.path);
@@ -240,7 +243,14 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
     untested: functions.some((c) => !importedByTest((c.after ?? c.before)?.path ?? "")),
   });
 
-  const consumers = computeConsumers(g, changes, opts.files ?? [], maxHops, reachableOn ? cap : null);
+  const consumers = computeConsumers(
+    g,
+    changes,
+    opts.files ?? [],
+    maxHops,
+    reachableOn ? cap : null,
+    directDetailBy,
+  );
   const hubTotals = new Map<string, number>();
   for (const c of consumers)
     for (const h of c.hubs) hubTotals.set(h.hub, Math.max(hubTotals.get(h.hub) ?? 0, h.consumersTotal));
@@ -262,19 +272,36 @@ export async function reviewImpact(
   opts: ImpactOptions = {},
 ): Promise<Impact> {
   const fileStatus = new Map(diff.files.map((f) => [f.path, f.status]));
+  const addedSpecs = new Map(diff.importChanges.map((c) => [c.path, new Set(c.added)]));
+  const needPaths = new Set<string>();
+  if (diff.head !== "working-tree") {
+    for (const f of diff.files) {
+      if (f.status === "D") continue;
+      const specs = addedSpecs.get(f.path);
+      if (specs && specs.size > 0) needPaths.add(f.path);
+    }
+    for (const c of diff.changes) {
+      if (c.kind === "added" && c.after && FUNCTION_LIKE.has(c.after.kind)) needPaths.add(c.after.path);
+    }
+  }
+  const headSpecs = [...needPaths].map((p) => `${diff.head}:${p}`);
+  const headBlobs =
+    headSpecs.length > 0 ? readBlobs(paths.root, headSpecs) : new Map<string, string | undefined>();
+  const readHeadBlob = (filePath: string): string | undefined => {
+    if (diff.head === "working-tree") {
+      try {
+        return readFileSync(join(paths.root, filePath), "utf8");
+      } catch {
+        return undefined;
+      }
+    }
+    const spec = `${diff.head}:${filePath}`;
+    return headBlobs.has(spec) ? headBlobs.get(spec) : readBlobText(paths.root, diff.head, filePath);
+  };
   const parsedCache = new Map<string, { source: string; parsed: ReturnType<typeof parseFile> } | null>();
   const getHeadParsed = (filePath: string) => {
     if (!parsedCache.has(filePath)) {
-      let source: string | undefined;
-      if (diff.head === "working-tree") {
-        try {
-          source = readFileSync(join(paths.root, filePath), "utf8");
-        } catch {
-          source = undefined;
-        }
-      } else {
-        source = readBlobText(paths.root, diff.head, filePath);
-      }
+      const source = readHeadBlob(filePath);
       parsedCache.set(
         filePath,
         source === undefined ? null : { source, parsed: parseFile(paths.repo, filePath, source) },
@@ -325,7 +352,6 @@ export async function reviewImpact(
   });
   const extra: string[] = [];
 
-  const addedSpecs = new Map(diff.importChanges.map((c) => [c.path, new Set(c.added)]));
   for (const f of diff.files) {
     if (f.status === "D") continue;
     const specs = addedSpecs.get(f.path);
