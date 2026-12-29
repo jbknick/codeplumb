@@ -198,6 +198,24 @@ describe("precise mode in a main upload", () => {
     expect(JSON.parse(precise).edges.length).toBeGreaterThan(0);
   });
 
+  it("reuses SCIP indexes already in the user's dataDir when precise.scip is not configured", async () => {
+    const { paths } = await upload();
+    const plain = await body(paths);
+    const scipDir = join(paths.dataDir, "scip", paths.repo);
+    mkdirSync(scipDir, { recursive: true });
+    writeFileSync(join(scipDir, "ts.scip"), readFileSync(scipFixture));
+    const prev = process.env.CODEPLUMB_PRECISE;
+    delete process.env.CODEPLUMB_PRECISE;
+    try {
+      const reused = await body(paths);
+      expect(reused).not.toBe(plain);
+      expect(JSON.parse(reused).edges.length).toBeGreaterThan(0);
+    } finally {
+      if (prev === undefined) delete process.env.CODEPLUMB_PRECISE;
+      else process.env.CODEPLUMB_PRECISE = prev;
+    }
+  });
+
   it("keeps only the SCIP edges whose ends are nodes of the index", () => {
     const edge = (src: string, dst: string): EdgeRecord => ({
       src,
