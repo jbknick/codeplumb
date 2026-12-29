@@ -4,14 +4,17 @@ import { fileURLToPath } from "node:url";
 import {
   type CodePlumbPaths,
   formatImpact,
+  hasUncommittedEdits,
   type Impact,
   openStore,
   parseRange,
   resetStaleStore,
+  resolveDefaultBranch,
   resolvePaths,
   resolvePullRequest,
   reviewDiff,
   reviewImpact,
+  UNCOMMITTED_EDITS_NOTE,
 } from "@codeplumb/core";
 import { buildExplorerUrl, ensureExplorer } from "@codeplumb/explorer";
 import type { Command } from "commander";
@@ -50,7 +53,7 @@ export function registerReview(program: Command): void {
   program
     .command("review [range]")
     .description(
-      "Symbol-level diff between git refs (<base>...<head> or --pr <n>) with its impact; --json prints it as JSON, otherwise a short impact and risk summary; --open shows it in the explorer",
+      "Symbol-level diff between git refs (<base>...<head> or --pr <n>, defaulting to <default-branch>...HEAD) with its impact; --json prints it as JSON, otherwise a short impact and risk summary; --open shows it in the explorer",
     )
     .option("--pr <n>", "review a pull request (needs gh); fetches its refs if missing")
     .option(
@@ -60,8 +63,8 @@ export function registerReview(program: Command): void {
     .option("--open", "open the review view of the explorer (starts it in the background if needed)")
     .action(async (range: string | undefined, opts: { pr?: string; json?: boolean; open?: boolean }) => {
       try {
-        if ((range === undefined) === (opts.pr === undefined)) {
-          process.stderr.write("codeplumb: give either <base>...<head> or --pr <n>\n");
+        if (range !== undefined && opts.pr !== undefined) {
+          process.stderr.write("codeplumb: give either <base>...<head> or --pr <n>, not both\n");
           process.exitCode = EXIT_ERROR;
           return;
         }
@@ -72,8 +75,17 @@ export function registerReview(program: Command): void {
           process.exitCode = EXIT_ERROR;
           return;
         }
-        const refs = range !== undefined ? parseRange(range) : resolvePullRequest(paths, Number(opts.pr));
+        const defaulted = range === undefined && opts.pr === undefined;
+        const refs =
+          range !== undefined
+            ? parseRange(range)
+            : opts.pr !== undefined
+              ? resolvePullRequest(paths, Number(opts.pr))
+              : { base: resolveDefaultBranch(paths.root), head: "HEAD" };
         const resolved = `${refs.base}...${refs.head}`;
+        const dirty = defaulted && hasUncommittedEdits(paths.root);
+        const withDirtyNote = (impact: Impact): Impact =>
+          dirty ? { ...impact, notes: [UNCOMMITTED_EDITS_NOTE, ...impact.notes] } : impact;
         if (opts.json) {
           const diff = await reviewDiff(paths, refs.base, refs.head);
           // The index as it is: never created, healed or re-indexed here, so `--json` stays fast and read-only.
@@ -81,13 +93,14 @@ export function registerReview(program: Command): void {
           if (existsSync(paths.dbPath)) {
             const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
             try {
-              impact = await reviewImpact(paths, store, diff);
+              impact = withDirtyNote(await reviewImpact(paths, store, diff));
             } finally {
               store.close();
             }
           }
           const url = opts.open ? await openReviewView(paths, resolved) : undefined;
-          writeStdout(`${JSON.stringify({ ...diff, impact }, null, 2)}\n`);
+          const payload = dirty ? { ...diff, uncommitted_edits: true, impact } : { ...diff, impact };
+          writeStdout(`${JSON.stringify(payload, null, 2)}\n`);
           if (url) process.stderr.write(`Review view: ${url}\n`);
         } else {
           // The text summary walks the graph, so it brings the index to HEAD and the tree first.
@@ -95,7 +108,7 @@ export function registerReview(program: Command): void {
           let text: string;
           try {
             const diff = await reviewDiff(paths, refs.base, refs.head);
-            text = formatImpact(diff, await reviewImpact(paths, store, diff));
+            text = formatImpact(diff, withDirtyNote(await reviewImpact(paths, store, diff)));
           } finally {
             store.close();
           }
