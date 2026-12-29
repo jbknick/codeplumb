@@ -22,4 +22,5 @@ Local-first skills and agents that keep your codebase healthy and stop architect
 - Indexing, MCP tools, and the local explorer run entirely on your machine with **zero model calls** and no API key required.
 - Secret files (`.env*`, `*.pem`, `*.key`, `credentials*`) are never read or indexed.
 - The local explorer binds strictly to `127.0.0.1` and requires a per-run token.
-- No source code or repository contents are transmitted externally. Full privacy policy: https://codeplumb.dev/privacy/
+- Anonymous usage analytics are sent to PostHog (US) unless you opt out: a random install ID, which CodePlumb tools and commands run, how often tools fail (an error code only), the plugin version, your OS and coding agent, and your organization's short name if you are signed in to CodePlumb Teams. `init` asks first, and nothing is sent before you are told. Turn them off with `codeplumb telemetry off`, `CODEPLUMB_TELEMETRY=off` or `DO_NOT_TRACK=1`.
+- No source code or repository contents are transmitted externally by default. Full privacy policy: https://codeplumb.dev/privacy/
