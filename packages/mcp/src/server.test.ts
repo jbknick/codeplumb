@@ -77,6 +77,7 @@ describe("server skeleton", () => {
       "codeplumb_conventions",
       "codeplumb_find_similar",
       "codeplumb_get_overview",
+      "codeplumb_health",
       "codeplumb_ignore_status",
       "codeplumb_ignore_submit",
       "codeplumb_impact",
@@ -96,8 +97,10 @@ describe("server skeleton", () => {
       "codeplumb_rules_audit_status",
       "codeplumb_rules_audit_submit",
       "codeplumb_rules_for",
+      "codeplumb_rules_lint",
       "codeplumb_save_overview",
       "codeplumb_search",
+      "codeplumb_stats",
       "codeplumb_submit_descriptions",
       "codeplumb_trace",
     ]);
@@ -122,6 +125,7 @@ describe("server skeleton", () => {
       "codeplumb_conventions",
       "codeplumb_find_similar",
       "codeplumb_get_overview",
+      "codeplumb_health",
       "codeplumb_ignore_status",
       "codeplumb_ignore_submit",
       "codeplumb_impact",
@@ -141,8 +145,10 @@ describe("server skeleton", () => {
       "codeplumb_rules_audit_status",
       "codeplumb_rules_audit_submit",
       "codeplumb_rules_for",
+      "codeplumb_rules_lint",
       "codeplumb_save_overview",
       "codeplumb_search",
+      "codeplumb_stats",
       "codeplumb_submit_descriptions",
       "codeplumb_trace",
     ]);
@@ -161,7 +167,7 @@ describe("server skeleton", () => {
     expect(r.isError).toBe(true);
     expect(r.json).toMatchObject({ error: "not_a_git_repo" });
     expect(r.blocks).toBe(1);
-    expect((await conn.client.listTools()).tools).toHaveLength(29);
+    expect((await conn.client.listTools()).tools).toHaveLength(32);
   });
 
   it("turns a throwing handler into an error payload and survives", async () => {
