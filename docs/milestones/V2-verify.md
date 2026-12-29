@@ -1,6 +1,6 @@
 # V2 verification
 
-Measurements that back claims in `docs/milestones/V2-plan.md`. Public pinned repos only (`evals/oss/repos.json`); aggregate numbers only.
+Measurements that back claims made for V2. Public pinned repos only (`evals/oss/repos.json`); aggregate numbers only.
 
 ## Cold index at 10,000+ files
 

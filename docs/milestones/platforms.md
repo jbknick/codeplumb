@@ -1,6 +1,6 @@
 # Platforms: Linux musl and Windows arm64 (issue #23)
 
-Closes the two bullets "Windows arm64 (no ast-grep prebuild)" and "Linux musl" of "Still unverified" in `V2-plan.md`. Linux musl was run in Docker. Windows arm64 was not run: no machine was available, and everything said about it comes from npm registry metadata and the published tarballs.
+Closes the two bullets "Windows arm64 (no ast-grep prebuild)" and "Linux musl" that the V2 plan listed as still unverified. Linux musl was run in Docker. Windows arm64 was not run: no machine was available, and everything said about it comes from npm registry metadata and the published tarballs.
 
 ## Linux musl (Alpine), run in Docker
 

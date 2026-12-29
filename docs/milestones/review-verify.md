@@ -1,6 +1,6 @@
 # Review plan verification: hooks and PR comment (#25)
 
-Closes the two "Still unverified" items of `docs/milestones/Review-plan.md`. Part of mission #14.
+Closes the two "Still unverified" items of the Review plan. Part of mission #14.
 
 Readability sign-off: pending maintainer.
 
