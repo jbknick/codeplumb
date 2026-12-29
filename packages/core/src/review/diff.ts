@@ -7,6 +7,7 @@ import { isIndexable, MAX_FILE_BYTES } from "../discover/index.js";
 import { hashSymbol } from "../hash/index.js";
 import { parseFile } from "../lang/index.js";
 import type { CodePlumbPaths } from "../paths/index.js";
+import { readBlobs } from "../suppress/base.js";
 import type { SymbolKind } from "../types.js";
 
 /** One side of a changed symbol. */
@@ -128,6 +129,12 @@ interface Side {
 
 const EMPTY: Side = { symbols: [], imports: new Set() };
 
+/** Converts blob text to a `Side`, or undefined when it exceeds `MAX_FILE_BYTES`. */
+function sideOfText(repo: string, path: string, text: string | undefined): Side | undefined {
+  if (text === undefined || Buffer.byteLength(text, "utf8") > MAX_FILE_BYTES) return undefined;
+  return sideOfSource(repo, path, text);
+}
+
 /** Parses the blob of `path` at `sha` in memory. Undefined when it cannot be read or is too large to index. */
 function readSide(root: string, repo: string, sha: string, path: string): Side | undefined {
   const r = git(root, ["show", `${sha}:${path}`]);
@@ -213,6 +220,7 @@ export async function reviewDiff(paths: CodePlumbPaths, base: string, head: stri
     mergeBase,
     diffTarget: [mergeBase, headSha],
     untracked: [],
+    headRef: headSha,
     readHead: (p) => readSide(root, paths.repo, headSha, p),
   });
 }
@@ -411,6 +419,8 @@ interface SideSource {
   diffTarget: string[];
   /** Paths git does not track yet; each counts as an added file. */
   untracked: string[];
+  /** Optional commit sha for the head side, enabling a single batched `git cat-file --batch` for both sides. */
+  headRef?: string;
   /** The head side of a path, or undefined when it cannot be read. */
   readHead(path: string): Side | undefined;
   /** The environment of the git calls that read the working tree (`GIT_INDEX_FILE` points at a copy of the index). */
@@ -437,10 +447,31 @@ async function compareSides(paths: CodePlumbPaths, src: SideSource): Promise<Rev
   /** Renamed files: old path -> new path, for pairing leftover symbols by name. */
   const renamed = new Map<string, string>();
 
+  // Batch-read all base (and head, when comparing commits) blobs in a single `git cat-file --batch` call.
+  const specs: string[] = [];
+  for (const f of changed) {
+    if (f.oldPath !== undefined) specs.push(`${mergeBase}:${f.oldPath}`);
+    if (src.headRef !== undefined && f.newPath !== undefined) specs.push(`${src.headRef}:${f.newPath}`);
+  }
+  const blobs = specs.length > 0 ? readBlobs(root, specs) : new Map<string, string | undefined>();
+  const readBase = (p: string): Side | undefined => {
+    const spec = `${mergeBase}:${p}`;
+    return blobs.has(spec)
+      ? sideOfText(paths.repo, p, blobs.get(spec))
+      : readSide(root, paths.repo, mergeBase, p);
+  };
+  const readHeadBatched = (p: string): Side | undefined => {
+    if (src.headRef !== undefined) {
+      const spec = `${src.headRef}:${p}`;
+      if (blobs.has(spec)) return sideOfText(paths.repo, p, blobs.get(spec));
+    }
+    return readHead(p);
+  };
+
   for (const f of changed) {
     const path = (f.newPath ?? f.oldPath) as string;
-    const b = f.oldPath !== undefined ? readSide(root, paths.repo, mergeBase, f.oldPath) : EMPTY;
-    const a = f.newPath !== undefined ? readHead(f.newPath) : EMPTY;
+    const b = f.oldPath !== undefined ? readBase(f.oldPath) : EMPTY;
+    const a = f.newPath !== undefined ? readHeadBatched(f.newPath) : EMPTY;
     if (!a || !b) continue; // unreadable or too large to index: not a symbol-level change
     files.push({ path, status: f.status });
     if (f.status === "R") renamed.set(f.oldPath as string, f.newPath as string);

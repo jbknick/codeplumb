@@ -1,6 +1,6 @@
 import { isFileId, isSymId, fileId as makeFileId, parseId, pathOfFileId, pathOfId } from "../ids.js";
 import type { Store } from "../store/index.js";
-import type { EdgeKind, WorkspaceRecord } from "../types.js";
+import type { EdgeKind, SymbolRecord, WorkspaceRecord } from "../types.js";
 import { workspaceForPath } from "../workspace/index.js";
 import type { SymbolChange } from "./diff.js";
 import { type DirectUse, type ReachRow, walkToEnd } from "./reachable.js";
@@ -153,16 +153,20 @@ export class ConsumerGraph {
   private readonly workspaces: WorkspaceRecord[];
   /** Every consumer edge by destination, once `preload` has read them (one store query for the whole walk). */
   private adjacency: Map<string, Neighbour[]> | undefined;
+  /** Preloaded symbol metadata by id (populated by `preload`). */
+  private symbolMap: Map<string, SymbolRecord> | undefined;
+  /** Preloaded file paths carrying `"use client"` (populated by `preload`). */
+  private clientPaths: Set<string> | undefined;
 
   constructor(readonly store: Store) {
     this.workspaces = store.listWorkspaces();
   }
 
   /**
-   * Reads every consumer edge (`CONSUMER_KINDS`, and `imports` into a file node) with one store query, so that
-   * `incoming` answers from memory. A per-node `effectiveEdges` call rebuilds the effective-files view each time
-   * (79 ms on a 25,000-file repo), which makes a walk over thousands of nodes take minutes. The answers are the same
-   * ones, in the same order (source, then kind), as the per-node query gives.
+   * Reads every consumer edge (`CONSUMER_KINDS`, and `imports` into a file node), all symbols, and `"use client"`
+   * file directives in one query each, so `incoming`, `info`, `hasSymbol`, `isClient` and `fanIn` answer from memory.
+   * A per-node `effectiveEdges` / `getSymbol` / `effectiveFile` call rebuilds the effective-files view each time,
+   * which dominates large reviews. The answers match the per-node queries identically.
    */
   preload(): void {
     if (this.adjacency) return;
@@ -181,6 +185,20 @@ export class ConsumerGraph {
       else byDst.set(e.dst, [n]);
     }
     this.adjacency = byDst;
+    const symbols = new Map<string, SymbolRecord>();
+    for (const s of this.store.effectiveSymbols()) symbols.set(s.id, s);
+    this.symbolMap = symbols;
+    const clients = new Set<string>();
+    for (const f of this.store.effectiveFiles()) {
+      if (f.directives?.includes("use client")) clients.add(f.path);
+    }
+    this.clientPaths = clients;
+  }
+
+  /** True when the store holds a symbol with `id` (O(1) after `preload`). */
+  hasSymbol(id: string): boolean {
+    if (this.symbolMap) return this.symbolMap.has(id);
+    return this.store.getSymbol(id) !== undefined;
   }
 
   /** Sources of incoming consumer edges (and `imports` for a file node), without externals and self-loops. */
@@ -227,6 +245,7 @@ export class ConsumerGraph {
   }
 
   isClient(path: string): boolean {
+    if (this.clientPaths) return this.clientPaths.has(path);
     return this.store.effectiveFile(this.fileId(path))?.directives?.includes("use client") ?? false;
   }
 
@@ -248,7 +267,7 @@ export class ConsumerGraph {
     const path = this.pathOf(id);
     const ws = this.workspaceOf(path)?.name ?? null;
     if (isSymId(id)) {
-      const s = this.store.getSymbol(id);
+      const s = this.symbolMap ? this.symbolMap.get(id) : this.store.getSymbol(id);
       hit = {
         id,
         name: s?.name ?? id.slice(id.lastIndexOf("#") + 1),
@@ -538,12 +557,14 @@ export function computeConsumers(
   files: string[],
   maxHops: number,
   reachableCap: number | null = REACHABLE_NODE_CAP,
+  directCache?: ReadonlyMap<SymbolChange, Map<string, DirectUse>>,
 ): ChangeConsumers[] {
   const out: ChangeConsumers[] = [];
   for (const c of [...changes].sort((a, b) => cmp(a.id, b.id))) {
     const own = [c.after?.id, c.before?.id, c.id].filter((x): x is string => x !== undefined);
     const path = (c.after ?? c.before)?.path ?? g.pathOf(c.id);
-    out.push(build(g, c.id, "symbol", path, own, directDetailOfSymbol(g, c), maxHops, reachableCap));
+    const detail = directCache?.get(c) ?? directDetailOfSymbol(g, c);
+    out.push(build(g, c.id, "symbol", path, own, detail, maxHops, reachableCap));
   }
   for (const p of [...new Set(files)].sort(cmp)) {
     out.push(
