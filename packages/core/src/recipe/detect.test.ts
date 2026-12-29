@@ -117,8 +117,11 @@ describe("recipe detect on a covered fixture", () => {
     const { store, paths } = await openIndexed("adapters");
     try {
       const d = detectAndSync(store, paths);
-      // Every route, table, read and write is covered; `rawPostCount` holds SQL text no rule reads, on purpose.
+      // Every route, table, read and write in declared-dependency packages is covered;
+      // `packages/legacy` declares no dependency (so `schema-decl` flags its `sqliteTable` call),
+      // and `rawPostCount` holds SQL text no rule reads, on purpose.
       expect(d.candidates.map((c) => [c.probe, c.sites, c.examples])).toEqual([
+        ["schema-decl", 1, ["packages/legacy/src/index.ts:12"]],
         ["sql-text", 1, ["packages/db/src/queries.ts:40"]],
       ]);
     } finally {

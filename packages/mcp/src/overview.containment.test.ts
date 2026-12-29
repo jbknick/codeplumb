@@ -116,6 +116,10 @@ describe("overview containment (#35)", () => {
         { report_id: "a".repeat(64), model: "haiku", summary: MARKER, entries: [], caveats: [MARKER] },
       ],
       ["codeplumb_origin_upload", { report_id: "a".repeat(64) }],
+      ["codeplumb_stats", {}],
+      ["codeplumb_health", {}],
+      ["codeplumb_rules_lint", {}],
+      ["codeplumb_tests", {}],
       ...files.map((f): [string, Record<string, unknown>] => ["codeplumb_changes", { target: f }]),
       ...nodeIds.map((id): [string, Record<string, unknown>] => ["codeplumb_get_overview", { node_id: id }]),
     ];

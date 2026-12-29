@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { z } from "zod";
 import type { Adapter, AdapterNode } from "../adapters/framework.js";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { BUILTIN_EXCLUDES, loadConfig, matchesAny } from "../config/index.js";
@@ -93,6 +94,11 @@ export interface GateRuleReport {
   id: string;
   passed: boolean;
   failed: GateName[];
+  /**
+   * Safe schema rejection details (field paths, expected types/allowed values, and fixed schema messages only).
+   * Never echoes submitted values, unknown key names, or repository text.
+   */
+  schemaErrors?: string[];
   matches: number;
   /**
    * Of `matches`, the calls a `request` rule's `receiverDecl` check turned away (another object's `get`): they are no
@@ -135,6 +141,106 @@ const COVERAGE_MIN = 0.8;
 const SCOPE_OUTSIDE_MAX = 0.5;
 const YIELD_MIN = 0.5;
 const UNREADABLE_MAX = 0.2;
+const MAX_SCHEMA_ERRORS = 6;
+
+const safePath = (path: readonly PropertyKey[]): string =>
+  path.map((seg) => (typeof seg === "number" ? `[${seg}]` : String(seg))).join(".") || "rule";
+
+/** Formats a Zod v4 error into safe, fixed strings naming only field paths and allowed types/values. */
+export function formatSafeSchemaIssues(err: z.ZodError, max = MAX_SCHEMA_ERRORS): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (msg: string): void => {
+    if (out.length >= max || seen.has(msg)) return;
+    seen.add(msg);
+    out.push(msg);
+  };
+  for (const issue of err.issues) {
+    const at = safePath(issue.path);
+    const raw = issue as unknown as Record<string, unknown>;
+    switch (issue.code) {
+      case "invalid_type": {
+        const expected = typeof raw.expected === "string" ? raw.expected : "valid value";
+        push(`${at}: expected ${expected}`);
+        break;
+      }
+      case "invalid_value": {
+        const values = Array.isArray(raw.values)
+          ? raw.values.filter(
+              (v): v is string | number | boolean =>
+                typeof v === "string" || typeof v === "number" || typeof v === "boolean",
+            )
+          : [];
+        if (values.length > 0) {
+          push(`${at}: expected one of ${values.map(String).join(" | ")}`);
+        } else {
+          push(`${at}: invalid value`);
+        }
+        break;
+      }
+      case "unrecognized_keys": {
+        push(`${at}: contains unrecognized key(s)`);
+        break;
+      }
+      case "invalid_union": {
+        const directOptions = Array.isArray(raw.options)
+          ? raw.options.filter(
+              (v): v is string | number | boolean =>
+                typeof v === "string" || typeof v === "number" || typeof v === "boolean",
+            )
+          : [];
+        if (directOptions.length > 0) {
+          push(`${at}: expected one of ${directOptions.map(String).join(" | ")}`);
+          break;
+        }
+        const branchValues = new Set<string>();
+        const branchErrors = Array.isArray(raw.errors) ? raw.errors : [];
+        for (const list of branchErrors) {
+          if (!Array.isArray(list)) continue;
+          for (const sub of list) {
+            const s = sub as { code?: string; path?: PropertyKey[]; values?: unknown[] };
+            if (
+              s.code === "invalid_value" &&
+              Array.isArray(s.values) &&
+              s.path?.length === 1 &&
+              s.path[0] === "kind"
+            ) {
+              for (const v of s.values) if (typeof v === "string") branchValues.add(v);
+            }
+          }
+        }
+        if (branchValues.size > 0) {
+          push(`${at}.kind: expected one of ${[...branchValues].join(" | ")}`);
+        } else {
+          push(`${at}: does not match any allowed shape`);
+        }
+        break;
+      }
+      case "too_small": {
+        const min = typeof raw.minimum === "number" ? raw.minimum : undefined;
+        push(min !== undefined ? `${at}: must have at least ${min}` : `${at}: value is too small`);
+        break;
+      }
+      case "too_big": {
+        const mx = typeof raw.maximum === "number" ? raw.maximum : undefined;
+        push(mx !== undefined ? `${at}: must have at most ${mx}` : `${at}: value is too large`);
+        break;
+      }
+      case "invalid_format":
+      case "custom": {
+        // Hardcoded schema messages never interpolate submitted values; keep only safe ASCII text.
+        const msg = issue.message.replace(/[^A-Za-z0-9 ._:,()[\]<>/$|@-]/g, "").slice(0, 120);
+        push(`${at}: ${msg || "invalid format"}`);
+        break;
+      }
+      default: {
+        push(`${at}: invalid value`);
+      }
+    }
+    if (out.length >= max) break;
+  }
+  return out;
+}
 
 /** The recipe adapter over the working tree, as the gate compares it. */
 export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGraph> {
@@ -293,16 +399,39 @@ export async function runGate(
 
   // Gate `schema` first: a rule that fails it is not run any further.
   const schemaOk = new Map<string, boolean>();
+  const schemaErrors = new Map<string, string[]>();
   for (const id of wanted) {
     const at = ids.indexOf(id);
     const raw = at >= 0 ? asRecord(rawRules[at]) : undefined;
-    let ok = loaded.recipe !== null && raw !== undefined && ruleSchemaFor(raw).safeParse(raw).success;
-    ok &&= ids.filter((x) => x === id).length === 1 && !skipped.has(id) && !taken.has(id);
-    if (ok && opts.origin === "model") {
-      const adapter = asRecord(asRecord(raw?.emit)?.data)?.adapter;
-      if (adapter !== undefined && (typeof adapter !== "string" || !ADAPTER_LABEL.test(adapter))) ok = false;
+    const errs: string[] = [];
+    if (loaded.recipe === null) {
+      errs.push("recipe: invalid JSON or recipe shell");
+    } else if (raw === undefined) {
+      errs.push("rule: expected object");
+    } else {
+      const parsedRule = ruleSchemaFor(raw).safeParse(raw);
+      if (!parsedRule.success) {
+        errs.push(...formatSafeSchemaIssues(parsedRule.error));
+      }
     }
+    if (ids.filter((x) => x === id).length !== 1) {
+      errs.push("id: duplicate rule id in submission");
+    }
+    if (skipped.has(id)) {
+      errs.push("rule: skipped by recipe loader");
+    }
+    if (taken.has(id)) {
+      errs.push("id: already used by another rule");
+    }
+    if (errs.length === 0 && opts.origin === "model") {
+      const adapter = asRecord(asRecord(raw?.emit)?.data)?.adapter;
+      if (adapter !== undefined && (typeof adapter !== "string" || !ADAPTER_LABEL.test(adapter))) {
+        errs.push("emit.data.adapter: must match lowercase kebab-case label (1-40 chars)");
+      }
+    }
+    const ok = errs.length === 0;
     schemaOk.set(id, ok);
+    if (!ok) schemaErrors.set(id, errs.slice(0, MAX_SCHEMA_ERRORS));
   }
 
   const base = loaded.recipe ? await graphOf(paths, recipeText) : { nodes: [], edges: [] };
@@ -350,6 +479,8 @@ export async function runGate(
     reports.push(report);
     if (!schemaOk.get(id)) {
       failed.add("schema");
+      const errs = schemaErrors.get(id);
+      if (errs && errs.length > 0) report.schemaErrors = errs;
       continue;
     }
     const raw = asRecord(rawRules[ids.indexOf(id)]) as RawRule;

@@ -11,7 +11,7 @@ import {
   saveView,
   setLabel,
 } from "@codeplumb/core";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ExplorerServer, startExplorerServer } from "./index.js";
 import { fixtureStore } from "./testkit.js";
 
@@ -94,6 +94,7 @@ describe("estimate routes", () => {
   });
 
   it("round-trips a PUT, keeping the base commit and the ids that left the index", async () => {
+    seed([{ id: GONE, confidence: 0.5 }]);
     const area = [
       { id: SLUG_FILE, confidence: 1 },
       { id: GONE, confidence: 0.5 },
@@ -116,6 +117,49 @@ describe("estimate routes", () => {
     expect(r.status).toBe(409);
     expect(await r.json()).toEqual({ error: "estimate_changed" });
     expect(readEstimate(store, PLAN)).toMatchObject({ state: "proposed", area });
+  });
+
+  it("does not add an id that the index does not hold", async () => {
+    const area = [
+      { id: SLUGIFY, confidence: 0.9 },
+      { id: GONE, confidence: 1 },
+    ];
+    const r = await send("PUT", ROUTE, { area, state: "proposed", version: await versionNow() });
+    expect(r.status).toBe(400);
+    expect(await r.json()).toEqual({ error: "not_in_index" });
+    expect(readEstimate(store, PLAN)?.area).toHaveLength(1);
+  });
+
+  it("removes an id that left the index", async () => {
+    seed([
+      { id: SLUGIFY, confidence: 0.9 },
+      { id: GONE, confidence: 0.5 },
+    ]);
+    const area = [{ id: SLUGIFY, confidence: 0.9 }];
+    const r = await send("PUT", ROUTE, { area, state: "proposed", version: await versionNow() });
+    expect(r.status).toBe(200);
+    expect(readEstimate(store, PLAN)?.area).toEqual(area);
+  });
+
+  it("checks the version and writes in one transaction", async () => {
+    const version = await versionNow();
+    const prepare = store.db.prepare.bind(store.db);
+    const reads: boolean[] = [];
+    const spy = vi.spyOn(store.db, "prepare").mockImplementation((sql: string) => {
+      if (sql.startsWith("SELECT * FROM overlay.estimates WHERE")) reads.push(store.db.inTransaction);
+      return prepare(sql);
+    });
+    await send("PUT", ROUTE, { area: [], state: "proposed", version });
+    spy.mockRestore();
+    expect(reads[0]).toBe(true);
+  });
+
+  it("drops a plan filter from a saved view it is given", async () => {
+    const spec = { view: "project-map", filters: { plan: PLAN, hideTests: "false" } };
+    const r = await send("PUT", "/api/overlay/views/with-plan", { name: "With plan", spec });
+    expect(r.status).toBe(200);
+    const saved = readOverlay(store).views.find((v) => v.id === "with-plan");
+    expect(saved?.spec.filters).toEqual({ hideTests: "false" });
   });
 
   it("answers 400 for a bad body and 404 for an unknown id", async () => {

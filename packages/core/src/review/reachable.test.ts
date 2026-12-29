@@ -95,10 +95,10 @@ describe("the reachable tier on fixtures/deep-radius", () => {
       ["Runner.alphaLow", 5, "low", 0],
       ["Page", 6, "high", 0],
     ]);
-    // Direct and potential entries carry no reachable-only fields.
+    // Direct and potential entries carry pathConfidence and fanIn too (#44) so they are ranked like reachable ones.
     for (const c of [...(base?.direct ?? []), ...(base?.potential ?? [])]) {
-      expect(c).not.toHaveProperty("pathConfidence");
-      expect(c).not.toHaveProperty("fanIn");
+      expect(["high", "low"]).toContain(c.pathConfidence);
+      expect(typeof c.fanIn).toBe("number");
     }
   });
 

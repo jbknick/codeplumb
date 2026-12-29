@@ -19,9 +19,11 @@ export interface PlanLayerState {
   detail: EstimateDetail | null;
   /** Shown inline in the panel: a refused 41st node or a failed request. */
   error: string | null;
+  /** Edits not yet saved: the picker waits for them. */
+  pending: number;
 }
 
-const INITIAL: PlanLayerState = { list: null, on: false, detail: null, error: null };
+const INITIAL: PlanLayerState = { list: null, on: false, detail: null, error: null, pending: 0 };
 let state: PlanLayerState = INITIAL;
 const listeners = new Set<() => void>();
 
@@ -30,6 +32,7 @@ function set(patch: Partial<PlanLayerState>): void {
   for (const l of listeners) l();
 }
 
+export const NOT_INDEXED = "That node is no longer in the index, so it was not added.";
 export const CHANGED = "This estimate changed since it was read. Check it, then try again.";
 
 /** The newest read asked for: an older answer that arrives late is dropped. */
@@ -46,7 +49,8 @@ function enqueue(task: () => Promise<void>): Promise<void> {
 
 const messageOf = (err: unknown): string => {
   const message = err instanceof Error ? err.message : String(err);
-  return message === "area_too_large" ? TOO_MANY : message;
+  if (message === "area_too_large") return TOO_MANY;
+  return message === "not_in_index" ? NOT_INDEXED : message;
 };
 
 function withSummary(detail: EstimateDetail): EstimateSummary[] | null {
@@ -67,6 +71,14 @@ export const estimateStore = {
       set({ list: (await api.estimates()).estimates });
     } catch {
       set({ list: null, on: false, detail: null });
+    }
+  },
+  /** Reads the list again, for the picker; a failure keeps the one there is. */
+  async relist(): Promise<void> {
+    try {
+      set({ list: (await api.estimates()).estimates });
+    } catch {
+      // The next focus or refresh tries again.
     }
   },
   setOn: (on: boolean) => set({ on, error: null }),
@@ -93,7 +105,8 @@ export const estimateStore = {
   edit(change: (area: AreaEntry[]) => AreaEntry[], next: EstimateState): Promise<void> {
     const planId = state.detail?.estimate.plan_id;
     const seen = changes;
-    return enqueue(async () => {
+    set({ pending: state.pending + 1 });
+    const saved = enqueue(async () => {
       const current = state.detail;
       if (!current || current.estimate.plan_id !== planId) return;
       if (seen !== changes) return set({ error: CHANGED });
@@ -116,6 +129,7 @@ export const estimateStore = {
         if (stillOpen()) set({ detail, error: CHANGED, list: withSummary(detail) });
       }
     });
+    return saved.finally(() => set({ pending: Math.max(0, state.pending - 1) }));
   },
   /** Tests only. */
   reset(): void {

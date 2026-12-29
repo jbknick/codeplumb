@@ -160,8 +160,6 @@ export const BUILTIN_EXCLUDES: readonly string[] = [
   "*.p12",
   "id_rsa*",
   ".npmrc",
-  "credentials*",
-  "secrets*",
   "*.tfvars",
 ];
 
@@ -179,7 +177,7 @@ function matcher(pattern: string, nocase = false): (s: string) => boolean {
 /**
  * A pattern matches a path when it matches the path itself, any ancestor directory
  * (so `dist` excludes everything below it), or, for slash-free patterns, any single
- * path segment (so `dist` and `secrets*` match at any depth).
+ * path segment (so `dist` and `.env*` match at any depth).
  */
 export function matchesAny(patterns: readonly string[], p: string, nocase = false): boolean {
   const segments = p.split("/");
@@ -208,8 +206,8 @@ function defaults(): CodePlumbConfig {
       "describe.retry": { model: "sonnet", effort: "low" },
       overview: { model: "sonnet", effort: "low" },
       explain: { model: "sonnet", effort: "medium" },
-      "recipe.draft": { model: "sonnet", effort: "medium" },
-      "recipe.review": { model: "sonnet", effort: "medium" },
+      "recipe.draft": { model: "haiku", effort: "low" },
+      "recipe.review": { model: "haiku", effort: "low" },
     },
     exclude: [],
     workspaces: { overrides: {} },

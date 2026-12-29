@@ -17,6 +17,8 @@ export interface Install {
   command: string[];
   /** The registry the command downloads from (npm, proxy.golang.org, nuget, rustup). */
   source: string;
+  /** Inspectable official project URL so the user can review what will be installed. */
+  url?: string;
   approxMb?: number;
   /** Tools the command itself needs on PATH. */
   needs?: string[];

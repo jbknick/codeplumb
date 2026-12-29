@@ -3,7 +3,16 @@
 # and hooks do. Export the root so the CLI derives the same plugin data dir (spec section 4).
 # dist/bootstrap.js checks the Node major and installs the native dependencies of an installed plugin on first use,
 # then runs dist/cli.js.
-self=$(cd "$(dirname "$0")/.." && pwd -P)
+src=$0
+while [ -L "$src" ]; do
+  dir=$(cd -P "$(dirname "$src")" && pwd)
+  link=$(readlink "$src")
+  case "$link" in
+    /*) src=$link ;;
+    *) src="$dir/$link" ;;
+  esac
+done
+self=$(cd -P "$(dirname "$src")/.." && pwd)
 if [ -z "${CLAUDE_PLUGIN_ROOT:-}" ]; then
   CLAUDE_PLUGIN_ROOT=$self
   export CLAUDE_PLUGIN_ROOT

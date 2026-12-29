@@ -321,7 +321,7 @@ describe("bundled CLI: vector tables and embeddings", () => {
     expect(r.code).toBe(0);
     const db = openBundleDb();
     try {
-      expect(db.getMeta("schema_version")).toBe("36");
+      expect(db.getMeta("schema_version")).toBe("37");
       expect(db.getMeta("vec_available")).toBe("1");
       expect(db.getMeta("embed_model")).toBe("jinaai/jina-embeddings-v2-base-code");
       expect(db.getMeta("embed_dim")).toBe("768");
@@ -624,7 +624,7 @@ describe("codeplumb review", () => {
     expect(repoStatus(fx)).toBe("");
   });
 
-  it("fails with a clear message for a bad range, an unknown ref and a missing mode", async () => {
+  it("fails with a clear message for a bad range and an unknown ref, and defaults to <default-branch>...HEAD", async () => {
     const fx = await fixture("pnpm-turbo");
     const bad = run(fx.dir, ["review", "main", "--json"]);
     expect(bad.code).toBe(1);
@@ -634,7 +634,12 @@ describe("codeplumb review", () => {
     expect(unknown.code).toBe(1);
     expect(unknown.err).toContain("unknown git ref: nope");
     expect(unknown.out).toBe("");
-    expect(run(fx.dir, ["review", "--json"]).code).toBe(1);
+    const def = run(fx.dir, ["review", "--json"]);
+    expect(def.code).toBe(0);
+    const parsed = JSON.parse(def.out) as { base?: string; head?: string; changes?: unknown[] };
+    expect(parsed.base).toBe("main");
+    expect(parsed.head).toBe("HEAD");
+    expect(Array.isArray(parsed.changes)).toBe(true);
   });
 
   it("prints a short text summary without --json: risk, reasons, hop counts, crossings, consumers", async () => {

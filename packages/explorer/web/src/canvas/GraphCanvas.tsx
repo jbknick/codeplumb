@@ -11,6 +11,7 @@ import type { CanvasProps } from "../slots.ts";
 import { getFilterPanel } from "../slots.ts";
 import { useStore } from "../store.tsx";
 import { currentScheme } from "../theme.ts";
+import { viewFilters } from "../views/planModel.ts";
 import type { TreeNode } from "./hierarchy.ts";
 import { Legend } from "./Legend.tsx";
 import { runLayout } from "./layoutClient.ts";
@@ -125,7 +126,9 @@ function useStickyScene(
   const { generation } = useRefresh();
   const { view, state } = useStore();
   const { route } = state;
-  const routeKey = JSON.stringify([view, route.focus, route.level, route.filters, layoutHint, inputKey]);
+  // Without `plan`: choosing an estimate must not lay the map out again and lose the reader's zoom.
+  const filters = viewFilters(route.filters);
+  const routeKey = JSON.stringify([view, route.focus, route.level, filters, layoutHint, inputKey]);
   const last = useRef<{ routeKey: string; generation: number; scene: Scene } | null>(null);
   return useMemo(() => {
     const prev = last.current;

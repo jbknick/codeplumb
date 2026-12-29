@@ -10,7 +10,9 @@ import {
   currentBaseBranch,
   currentBranch,
   defaultBranch,
+  hasUncommittedEdits,
   mergeBase,
+  resolveDefaultBranch,
 } from "./branches.js";
 
 // Temporary git repos with fixed authors and dates, so every sha and time is the same on every run.
@@ -97,6 +99,40 @@ describe("defaultBranch", () => {
       code: "no_default_branch",
       message: "cannot find the default branch: pass --base-branch",
     });
+  });
+});
+
+describe("resolveDefaultBranch", () => {
+  it("prefers origin/HEAD when set", () => {
+    const dir = repo("resolve-origin");
+    commit(dir, "a.txt", "a", 0);
+    git(dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+    expect(resolveDefaultBranch(dir)).toBe("trunk");
+  });
+
+  it("falls back to main when origin/HEAD is unset", () => {
+    const dir = repo("resolve-main");
+    commit(dir, "a.txt", "a", 0);
+    expect(resolveDefaultBranch(dir)).toBe("main");
+  });
+
+  it("falls back to master when neither origin/HEAD nor main exists", () => {
+    const dir = join(work, "resolve-master");
+    spawnSync("mkdir", ["-p", dir]);
+    git(dir, "init", "-q", "-b", "master");
+    git(dir, "config", "commit.gpgsign", "false");
+    commit(dir, "a.txt", "a", 0);
+    expect(resolveDefaultBranch(dir)).toBe("master");
+  });
+});
+
+describe("hasUncommittedEdits", () => {
+  it("returns false for a clean tree and true for untracked or modified files", () => {
+    const dir = repo("dirty-check");
+    commit(dir, "a.txt", "a", 0);
+    expect(hasUncommittedEdits(dir)).toBe(false);
+    writeFileSync(join(dir, "b.txt"), "new");
+    expect(hasUncommittedEdits(dir)).toBe(true);
   });
 });
 

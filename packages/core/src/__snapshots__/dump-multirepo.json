@@ -321,7 +321,10 @@
       "evidence": [
         "apps/server/src/index.ts:1"
       ],
-      "fileId": "file:acme/api:apps/server/src/index.ts"
+      "fileId": "file:acme/api:apps/server/src/index.ts",
+      "names": [
+        "Hono"
+      ]
     },
     {
       "src": "file:acme/api:apps/server/src/index.ts",
@@ -332,7 +335,10 @@
       "evidence": [
         "apps/server/src/index.ts:2"
       ],
-      "fileId": "file:acme/api:apps/server/src/index.ts"
+      "fileId": "file:acme/api:apps/server/src/index.ts",
+      "names": [
+        "listPosts"
+      ]
     },
     {
       "src": "file:acme/api:apps/server/src/index.ts",
@@ -372,7 +378,10 @@
       "evidence": [
         "apps/server/src/posts.ts:2"
       ],
-      "fileId": "file:acme/api:apps/server/src/posts.ts"
+      "fileId": "file:acme/api:apps/server/src/posts.ts",
+      "names": [
+        "Context"
+      ]
     },
     {
       "src": "file:acme/api:apps/server/src/posts.ts",
@@ -383,7 +392,11 @@
       "evidence": [
         "apps/server/src/posts.ts:1"
       ],
-      "fileId": "file:acme/api:apps/server/src/posts.ts"
+      "fileId": "file:acme/api:apps/server/src/posts.ts",
+      "names": [
+        "formatDate",
+        "parseCursor"
+      ]
     },
     {
       "src": "file:acme/api:apps/server/src/posts.ts",
@@ -520,7 +533,11 @@
       "evidence": [
         "src/pages/posts.tsx:2"
       ],
-      "fileId": "file:web:src/pages/posts.tsx"
+      "fileId": "file:web:src/pages/posts.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:web:src/pages/posts.tsx",
@@ -532,7 +549,10 @@
         "src/pages/posts.tsx:1",
         "sibling:acme/api"
       ],
-      "fileId": "file:web:src/pages/posts.tsx"
+      "fileId": "file:web:src/pages/posts.tsx",
+      "names": [
+        "formatDate"
+      ]
     },
     {
       "src": "file:web:src/pages/posts.tsx",

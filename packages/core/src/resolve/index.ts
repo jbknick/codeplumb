@@ -146,6 +146,7 @@ export const EVIDENCE_CAP = 20;
 class EdgeBuilder {
   private readonly map = new Map<string, EdgeRecord>();
   private readonly sibling = new Map<string, string>();
+  private readonly importNames = new Map<string, Set<string>>();
   constructor(
     private readonly fileId: string,
     private readonly repo: string,
@@ -174,9 +175,23 @@ class EdgeBuilder {
     }
   }
 
+  addImportName(src: string, dst: string, name: string | undefined): void {
+    const key = `${src}\0${dst}\0imports`;
+    let set = this.importNames.get(key);
+    if (!set) {
+      set = new Set<string>();
+      this.importNames.set(key, set);
+    }
+    if (name !== undefined && name !== "") set.add(name);
+  }
+
   /** An edge into another repo of the workspace notes it as the last evidence entry, past the cap. */
   build(): EdgeRecord[] {
     for (const [key, repo] of this.sibling) this.map.get(key)?.evidence.push(`sibling:${repo}`);
+    for (const [key, names] of this.importNames) {
+      const e = this.map.get(key);
+      if (e) e.names = [...names].sort(cmp);
+    }
     return sortEdges([...this.map.values()]);
   }
 }
@@ -243,6 +258,41 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
 
   const resolvers = new Map<string, ResolverFactory>();
   const bundlerAliases = new Map<string, BundlerAliases>();
+  const resolveSymbolCache = new Map<string, string | null>();
+  interface FileLookup {
+    importByLocal: Map<string, ParsedImport>;
+    symByName: Map<string, string>;
+    exportedByName: Map<string, string>;
+    methodsBySuffix: Map<string, { id: string; ambiguous: boolean }>;
+  }
+  const fileLookupCache = new WeakMap<ParsedFile, FileLookup>();
+  const lookupOf = (pf: ParsedFile): FileLookup => {
+    let idx = fileLookupCache.get(pf);
+    if (idx) return idx;
+    const importByLocal = new Map<string, ParsedImport>();
+    for (const i of pf.imports) {
+      if (i.local !== "" && !importByLocal.has(i.local)) importByLocal.set(i.local, i);
+    }
+    const symByName = new Map<string, string>();
+    const exportedByName = new Map<string, string>();
+    const methodsBySuffix = new Map<string, { id: string; ambiguous: boolean }>();
+    for (const s of pf.symbols) {
+      if (!symByName.has(s.name)) symByName.set(s.name, s.id);
+      if (s.exported && !exportedByName.has(s.name)) exportedByName.set(s.name, s.id);
+      if (s.kind === "method") {
+        const dot = s.name.lastIndexOf(".");
+        if (dot >= 0) {
+          const suffix = s.name.slice(dot + 1);
+          const prev = methodsBySuffix.get(suffix);
+          if (prev) prev.ambiguous = true;
+          else methodsBySuffix.set(suffix, { id: s.id, ambiguous: false });
+        }
+      }
+    }
+    idx = { importByLocal, symByName, exportedByName, methodsBySuffix };
+    fileLookupCache.set(pf, idx);
+    return idx;
+  };
   const classCache = new Map<string, Classified>();
   const counted = new Map<string, UnresolvedSpecifier | null>();
   const counts: Record<SpecifierClass, number> = {
@@ -607,11 +657,11 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
   // ---- symbols ------------------------------------------------------------------------------
 
   function localSymbol(pf: ParsedFile, name: string): string | null {
-    return pf.symbols.find((s) => s.name === name)?.id ?? null;
+    return lookupOf(pf).symByName.get(name) ?? null;
   }
 
   function viaImport(pf: ParsedFile, local: string, depth: number, visited: Set<string>): string | null {
-    const imp = pf.imports.find((i) => i.local === local && i.local !== "");
+    const imp = local === "" ? undefined : lookupOf(pf).importByLocal.get(local);
     if (!imp || imp.imported === "*") return null;
     const target = targetFile(pf.fileId, imp.specifier, imp.require === true);
     return target ? follow(target, imp.imported, depth + 1, visited) : null;
@@ -648,11 +698,16 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
         if (r) return r;
       }
     }
-    return pf.symbols.find((s) => s.exported && s.name === name)?.id ?? null;
+    return lookupOf(pf).exportedByName.get(name) ?? null;
   }
 
   function resolveSymbol(fileId: string, exportedName: string): string | null {
-    return follow(fileId, exportedName, 0, new Set());
+    const key = `${fileId}\0${exportedName}`;
+    const hit = resolveSymbolCache.get(key);
+    if (hit !== undefined) return hit;
+    const r = follow(fileId, exportedName, 0, new Set());
+    resolveSymbolCache.set(key, r);
+    return r;
   }
 
   /** Names exported by a file, including through `export *` (excluding `default`). */
@@ -679,17 +734,18 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     const parts = site.callee.split(".");
     const root = parts[0] ?? "";
     if (root === "") return null;
+    const lk = lookupOf(pf);
 
     const methodOnly = (): { dst: string; confidence: "low" } | null => {
+      if (parts.length < 2) return null;
       const method = parts[parts.length - 1] ?? "";
-      const matches = pf.symbols.filter((s) => s.kind === "method" && s.name.endsWith(`.${method}`));
-      const only = matches.length === 1 ? matches[0] : undefined;
-      return parts.length >= 2 && only ? { dst: only.id, confidence: "low" } : null;
+      const hit = lk.methodsBySuffix.get(method);
+      return hit && !hit.ambiguous ? { dst: hit.id, confidence: "low" } : null;
     };
 
     if (root === "this" || root === "super") return root === "this" ? methodOnly() : null;
 
-    const imp: ParsedImport | undefined = pf.imports.find((i) => i.local === root);
+    const imp: ParsedImport | undefined = lk.importByLocal.get(root);
     if (imp) {
       const target = targetFile(pf.fileId, imp.specifier, imp.require === true);
       if (!target) return null;
@@ -703,14 +759,14 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
       return dst ? { dst, confidence: "high" } : null;
     }
 
-    const local = pf.symbols.find((s) => s.name === root);
-    if (local) {
+    const local = lk.symByName.get(root);
+    if (local !== undefined) {
       const member = parts[1];
       if (member) {
-        const m = pf.symbols.find((s) => s.name === `${root}.${member}`);
-        if (m) return { dst: m.id, confidence: "high" };
+        const m = lk.symByName.get(`${root}.${member}`);
+        if (m !== undefined) return { dst: m, confidence: "high" };
       }
-      return { dst: local.id, confidence: "high" };
+      return { dst: local, confidence: "high" };
     }
     return methodOnly();
   }
@@ -727,17 +783,19 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     for (const s of pf.symbols) b.add(fileId, s.id, "contains", "high");
 
     // imports: one edge per target; count = bindings. Re-export sources count as dependencies too.
-    const addImport = (spec: string, line?: number, require = false): void => {
+    const addImport = (spec: string, line?: number, require = false, name?: string): void => {
       const c = classified(fileId, spec, require);
       let dst: string | null = null;
       if (c.class === "file" && c.fileId) dst = c.fileId;
       else if (c.class === "external" && c.pkg) dst = `ext:${c.pkg}`;
       if (!dst || dst === fileId) return;
       b.add(fileId, dst, "imports", "high", line === undefined ? undefined : `${rel}:${line}`);
+      b.addImportName(fileId, dst, name);
     };
-    for (const i of pf.imports) addImport(i.specifier, i.line, i.require === true);
+    for (const i of pf.imports) addImport(i.specifier, i.line, i.require === true, i.imported);
     for (const e of pf.exports)
-      if (e.fromSpecifier !== undefined) addImport(e.fromSpecifier, undefined, e.require === true);
+      if (e.fromSpecifier !== undefined)
+        addImport(e.fromSpecifier, undefined, e.require === true, e.star ? "*" : (e.local ?? e.exported));
 
     // exports: file -> original symbol
     const exportNames = new Set<string>();

@@ -1,6 +1,6 @@
 import { isFileId, isSymId, fileId as makeFileId, parseId, pathOfFileId, pathOfId } from "../ids.js";
 import type { Store } from "../store/index.js";
-import type { EdgeKind, WorkspaceRecord } from "../types.js";
+import type { EdgeKind, SymbolRecord, WorkspaceRecord } from "../types.js";
 import { workspaceForPath } from "../workspace/index.js";
 import type { SymbolChange } from "./diff.js";
 import { type DirectUse, type ReachRow, walkToEnd } from "./reachable.js";
@@ -80,9 +80,9 @@ export interface Consumer {
   via?: string;
   /** Potential and reachable only: the node it uses, one step nearer the change. */
   next?: string;
-  /** Reachable only: `high` when some path of hop-many edges to the change has only `high` edges, else `low`. */
+  /** `high` when some shortest path of hop-many edges to the change has only `high` edges, else `low`. */
   pathConfidence?: "high" | "low";
-  /** Reachable only: the number of distinct nodes that use this one. */
+  /** The number of distinct nodes that use this one. */
   fanIn?: number;
 }
 
@@ -103,7 +103,7 @@ export interface HubEntry {
   consumersTotal: number;
   /** Those consumers per workspace, sorted by workspace, none last. */
   byWorkspace: { workspace: string | null; count: number }[];
-  /** Those consumers in `compareReachable` order, at most `MAX_CONSUMERS`. Potential ones carry no `pathConfidence` or `fanIn`. */
+  /** Those consumers in `compareReachable` order, at most `MAX_CONSUMERS`. */
   members: Consumer[];
 }
 
@@ -111,12 +111,13 @@ export interface ChangeConsumers {
   /** The change's id (a symbol change) or `file:<path>` (a changed file). */
   id: string;
   target: "symbol" | "file";
-  /** Directly affected: hop-1 consumers, sorted by workspace, path, name, id; at most MAX_CONSUMERS. Never collapsed into hubs. */
+  /** Directly affected: hop-1 consumers, ranked by `compareReachable`; at most MAX_CONSUMERS. Never collapsed into hubs. */
   direct: Consumer[];
   directTotal: number;
   /**
-   * Potentially affected: hops 2 to 3 out from the direct ones, same order and cap, without the consumers that
-   * `hubs` stands for. `potentialTotal` counts every distinct consumer of those hops, collapsed ones included.
+   * Potentially affected: hops 2 to 3 out from the direct ones, ranked by `compareReachable` and capped at
+   * MAX_CONSUMERS, without the consumers that `hubs` stands for. `potentialTotal` counts every distinct consumer of
+   * those hops, collapsed ones included.
    */
   potential: Consumer[];
   potentialTotal: number;
@@ -142,6 +143,7 @@ export interface Neighbour {
   kind: UseKind;
   fileId: string;
   confidence: "high" | "low";
+  names?: string[];
 }
 
 /** Memoised graph reads for one review: every lookup is asked at most once per call of `computeImpact`. */
@@ -153,16 +155,20 @@ export class ConsumerGraph {
   private readonly workspaces: WorkspaceRecord[];
   /** Every consumer edge by destination, once `preload` has read them (one store query for the whole walk). */
   private adjacency: Map<string, Neighbour[]> | undefined;
+  /** Preloaded symbol metadata by id (populated by `preload`). */
+  private symbolMap: Map<string, SymbolRecord> | undefined;
+  /** Preloaded file paths carrying `"use client"` (populated by `preload`). */
+  private clientPaths: Set<string> | undefined;
 
   constructor(readonly store: Store) {
     this.workspaces = store.listWorkspaces();
   }
 
   /**
-   * Reads every consumer edge (`CONSUMER_KINDS`, and `imports` into a file node) with one store query, so that
-   * `incoming` answers from memory. A per-node `effectiveEdges` call rebuilds the effective-files view each time
-   * (79 ms on a 25,000-file repo), which makes a walk over thousands of nodes take minutes. The answers are the same
-   * ones, in the same order (source, then kind), as the per-node query gives.
+   * Reads every consumer edge (`CONSUMER_KINDS`, and `imports` into a file node), all symbols, and `"use client"`
+   * file directives in one query each, so `incoming`, `info`, `hasSymbol`, `isClient` and `fanIn` answer from memory.
+   * A per-node `effectiveEdges` / `getSymbol` / `effectiveFile` call rebuilds the effective-files view each time,
+   * which dominates large reviews. The answers match the per-node queries identically.
    */
   preload(): void {
     if (this.adjacency) return;
@@ -175,12 +181,27 @@ export class ConsumerGraph {
         kind: e.kind as UseKind,
         fileId: e.fileId,
         confidence: e.confidence,
+        ...(e.names !== undefined ? { names: e.names } : {}),
       };
       const list = byDst.get(e.dst);
       if (list) list.push(n);
       else byDst.set(e.dst, [n]);
     }
     this.adjacency = byDst;
+    const symbols = new Map<string, SymbolRecord>();
+    for (const s of this.store.effectiveSymbols()) symbols.set(s.id, s);
+    this.symbolMap = symbols;
+    const clients = new Set<string>();
+    for (const f of this.store.effectiveFiles()) {
+      if (f.directives?.includes("use client")) clients.add(f.path);
+    }
+    this.clientPaths = clients;
+  }
+
+  /** True when the store holds a symbol with `id` (O(1) after `preload`). */
+  hasSymbol(id: string): boolean {
+    if (this.symbolMap) return this.symbolMap.has(id);
+    return this.store.getSymbol(id) !== undefined;
   }
 
   /** Sources of incoming consumer edges (and `imports` for a file node), without externals and self-loops. */
@@ -193,7 +214,13 @@ export class ConsumerGraph {
       hit = this.store
         .effectiveEdges({ dst: node, kind: kinds })
         .filter((e) => !e.src.startsWith("ext:") && e.src !== node)
-        .map((e) => ({ src: e.src, kind: e.kind as UseKind, fileId: e.fileId, confidence: e.confidence }));
+        .map((e) => ({
+          src: e.src,
+          kind: e.kind as UseKind,
+          fileId: e.fileId,
+          confidence: e.confidence,
+          ...(e.names !== undefined ? { names: e.names } : {}),
+        }));
     }
     for (const n of hit) if (!this.pathCache.has(n.src)) this.pathCache.set(n.src, pathOfFileId(n.fileId));
     this.incomingCache.set(node, hit);
@@ -227,6 +254,7 @@ export class ConsumerGraph {
   }
 
   isClient(path: string): boolean {
+    if (this.clientPaths) return this.clientPaths.has(path);
     return this.store.effectiveFile(this.fileId(path))?.directives?.includes("use client") ?? false;
   }
 
@@ -248,7 +276,7 @@ export class ConsumerGraph {
     const path = this.pathOf(id);
     const ws = this.workspaceOf(path)?.name ?? null;
     if (isSymId(id)) {
-      const s = this.store.getSymbol(id);
+      const s = this.symbolMap ? this.symbolMap.get(id) : this.store.getSymbol(id);
       hit = {
         id,
         name: s?.name ?? id.slice(id.lastIndexOf("#") + 1),
@@ -316,8 +344,24 @@ function directDetailOfSymbol(g: ConsumerGraph, c: SymbolChange): Map<string, Di
     : (c.after?.exported ?? false) || (c.before?.exported ?? false);
   if (c.kind !== "added" && exported && file !== undefined) {
     const usedFrom = new Set([...out.keys()].map((id) => g.pathOf(id)));
+    const symNames = new Set<string>();
+    for (const id of ids) {
+      const hash = id.lastIndexOf("#");
+      if (hash >= 0 && hash + 1 < id.length) symNames.add(id.slice(hash + 1));
+      const sym = g.store.getSymbol(id);
+      if (sym?.name) symNames.add(sym.name);
+    }
+    const isDefaultExport = symNames.has("default");
     for (const n of g.incoming(g.fileId(file))) {
       if (n.kind !== "imports" || !isFileId(n.src) || usedFrom.has(g.pathOf(n.src))) continue;
+      // When the edge records imported names, only charge importers that actually import this symbol (or `*`).
+      if (n.names !== undefined) {
+        const matches =
+          n.names.includes("*") ||
+          (isDefaultExport && n.names.includes("default")) ||
+          n.names.some((name) => symNames.has(name));
+        if (!matches) continue;
+      }
       add(n, "imports");
     }
   }
@@ -343,29 +387,45 @@ const kindsOf = (m: Map<string, DirectUse>): Map<string, Set<UseKind>> =>
  */
 function potentialFrom(
   g: ConsumerGraph,
-  direct: string[],
+  detail: Map<string, DirectUse>,
   exclude: Set<string>,
   maxHops: number,
-): { id: string; hop: number; next: string; via: string; uses: Set<UseKind> }[] {
+): { id: string; hop: number; next: string; via: string; uses: Set<UseKind>; high: boolean }[] {
+  const direct = [...detail.keys()].sort(cmp);
   const via = new Map<string, string>(direct.map((d) => [d, d]));
+  const highAt = new Map<string, boolean>(direct.map((d) => [d, detail.get(d)?.high ?? false]));
   const seen = new Set<string>([...exclude, ...direct]);
-  const out: { id: string; hop: number; next: string; via: string; uses: Set<UseKind> }[] = [];
+  const out: { id: string; hop: number; next: string; via: string; uses: Set<UseKind>; high: boolean }[] = [];
   const byId = new Map<string, (typeof out)[number]>();
-  let frontier = [...direct].sort(cmp);
+  let frontier = [...direct];
   for (let hop = 2; hop <= maxHops && frontier.length > 0; hop++) {
     const found: string[] = [];
     for (const node of frontier) {
+      const nodeHigh = highAt.get(node) ?? false;
       for (const n of g.incoming(node)) {
+        const edgeHigh = nodeHigh && n.confidence === "high";
         const prior = byId.get(n.src);
-        if (prior && prior.hop === hop && prior.next === node) {
-          prior.uses.add(n.kind);
+        if (prior && prior.hop === hop) {
+          if (prior.next === node) prior.uses.add(n.kind);
+          if (edgeHigh) {
+            prior.high = true;
+            highAt.set(n.src, true);
+          }
           continue;
         }
         if (seen.has(n.src)) continue;
         if (seen.size >= MAX_CONSUMER_WALK + exclude.size + direct.length) return out;
         seen.add(n.src);
-        const entry = { id: n.src, hop, next: node, via: via.get(node) ?? node, uses: new Set([n.kind]) };
+        const entry = {
+          id: n.src,
+          hop,
+          next: node,
+          via: via.get(node) ?? node,
+          uses: new Set([n.kind]),
+          high: edgeHigh,
+        };
         via.set(n.src, entry.via);
+        highAt.set(n.src, edgeHigh);
         byId.set(n.src, entry);
         out.push(entry);
         found.push(n.src);
@@ -417,7 +477,7 @@ function collapseHubs(g: ConsumerGraph, consumers: Consumer[]): { kept: Consumer
 function tierOf(
   g: ConsumerGraph,
   changedPath: string,
-  rows: { id: string; hop: number; uses: Set<UseKind>; via?: string; next?: string }[],
+  rows: { id: string; hop: number; uses: Set<UseKind>; high: boolean; via?: string; next?: string }[],
 ): { list: Consumer[]; total: number; hubs: HubEntry[] } {
   const all = rows
     .map((r): Consumer => {
@@ -427,16 +487,18 @@ function tierOf(
         hop: r.hop,
         uses: [...r.uses].sort(cmp),
         crosses: g.crossings(changedPath, info.path),
+        pathConfidence: r.high ? "high" : "low",
+        fanIn: g.fanIn(r.id),
         ...(r.via !== undefined ? { via: r.via } : {}),
         ...(r.next !== undefined ? { next: r.next } : {}),
       };
     })
-    .sort(compareConsumers);
+    .sort(compareReachable);
   const { kept, hubs } = collapseHubs(g, all);
   return { list: kept.slice(0, MAX_CONSUMERS), total: all.length, hubs };
 }
 
-/** Rank inside the reachable tier: hop, `high` path confidence first, fan-in (`FAN_IN_ORDER`), then `compareConsumers`. */
+/** Rank inside each tier: hop, `high` path confidence first, fan-in (`FAN_IN_ORDER`), then `compareConsumers`. */
 export function compareReachable(a: Consumer, b: Consumer): number {
   if (a.hop !== b.hop) return a.hop - b.hop;
   if (a.pathConfidence !== b.pathConfidence) return a.pathConfidence === "high" ? -1 : 1;
@@ -496,9 +558,14 @@ function build(
   const d = tierOf(
     g,
     changedPath,
-    directIds.map((x) => ({ id: x, hop: 1, uses: direct.get(x) ?? new Set() })),
+    directIds.map((x) => ({
+      id: x,
+      hop: 1,
+      uses: direct.get(x) ?? new Set(),
+      high: detail.get(x)?.high ?? false,
+    })),
   );
-  const p = tierOf(g, changedPath, potentialFrom(g, directIds, new Set(own), maxHops));
+  const p = tierOf(g, changedPath, potentialFrom(g, detail, new Set(own), maxHops));
   // Past hop 3 the walk goes on to the node cap, whether or not the potential tier hit its own 500-node stop.
   const r =
     reachableCap !== null
@@ -538,12 +605,14 @@ export function computeConsumers(
   files: string[],
   maxHops: number,
   reachableCap: number | null = REACHABLE_NODE_CAP,
+  directCache?: ReadonlyMap<SymbolChange, Map<string, DirectUse>>,
 ): ChangeConsumers[] {
   const out: ChangeConsumers[] = [];
   for (const c of [...changes].sort((a, b) => cmp(a.id, b.id))) {
     const own = [c.after?.id, c.before?.id, c.id].filter((x): x is string => x !== undefined);
     const path = (c.after ?? c.before)?.path ?? g.pathOf(c.id);
-    out.push(build(g, c.id, "symbol", path, own, directDetailOfSymbol(g, c), maxHops, reachableCap));
+    const detail = directCache?.get(c) ?? directDetailOfSymbol(g, c);
+    out.push(build(g, c.id, "symbol", path, own, detail, maxHops, reachableCap));
   }
   for (const p of [...new Set(files)].sort(cmp)) {
     out.push(

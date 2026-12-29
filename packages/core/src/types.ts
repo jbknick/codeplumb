@@ -90,6 +90,8 @@ export interface EdgeRecord {
   source?: "scip";
   /** A `requests` edge of a client rule: the requests it stands for (never on another kind of edge). */
   calls?: EdgeCall[];
+  /** For `imports` edges: sorted distinct imported/re-exported names (`"*"`, `"default"`, or identifier names; `[]` for side-effect imports). */
+  names?: string[];
 }
 /**
  * A node contributed by a framework adapter (routes, endpoints, middleware; tables and procedures later), stored in

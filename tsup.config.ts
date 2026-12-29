@@ -54,8 +54,15 @@ export const external = [
   "onnxruntime-node",
 ];
 
+/**
+ * The PostHog project key of the usage analytics (`packages/core/src/telemetry`): public and write-only. Only this
+ * build defines it, so a run from source or a test bundle has no key and cannot send.
+ */
+const POSTHOG_KEY = "phc_Buzi9a57ApuonJHmA9kqLyJsySjRw6rmFShoxNkWuzoc";
+
 export default defineConfig({
   entry,
+  define: { __CODEPLUMB_POSTHOG_KEY__: JSON.stringify(POSTHOG_KEY) },
   outDir: "plugin/dist",
   format: ["esm"],
   target: "node22",

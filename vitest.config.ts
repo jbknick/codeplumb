@@ -12,7 +12,8 @@ export default defineConfig({
     hookTimeout: 30_000,
     // Hermetic: precise mode (on by default) would spawn whatever real SCIP indexer is on PATH. Tests that exercise
     // indexer runs clear this (vi.stubEnv / the env of a spawned CLI) and use fakes.
-    env: { CODEPLUMB_PRECISE: "off" },
+    // Usage analytics are off too, for any test that spawns plugin/dist (a source run has no key).
+    env: { CODEPLUMB_PRECISE: "off", CODEPLUMB_TELEMETRY: "off" },
     include: [
       "action/src/**/*.test.ts",
       "packages/*/src/**/*.test.ts",

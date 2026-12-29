@@ -712,7 +712,7 @@ describe("entry points", () => {
         st.close();
       }
     };
-    expect(versionOf()).toBe("36");
+    expect(versionOf()).toBe("37");
     setVersion("6");
     const input = JSON.stringify({
       session_id: "s",
@@ -768,15 +768,15 @@ describe("entry points", () => {
       err: "",
     });
     expect(versionOf()).toBe("6");
-    expect(readFileSync(join(p.logsDir, "hooks.log"), "utf8")).toContain("stale store (schema 6, now 36)");
+    expect(readFileSync(join(p.logsDir, "hooks.log"), "utf8")).toContain("stale store (schema 6, now 37)");
 
     // The next non-hook command rebuilds from scratch, with one message naming the reason.
     const init = codeplumb(fx.dir, ["init"]);
     expect(init.code).toBe(0);
     expect(
-      init.err.split("built by an older version of CodePlumb (schema 6, now 36); rebuilding it").length - 1,
+      init.err.split("built by an older version of CodePlumb (schema 6, now 37); rebuilding it").length - 1,
     ).toBe(1);
-    expect(versionOf()).toBe("36");
+    expect(versionOf()).toBe("37");
   });
 
   it("session-start and the git hooks create no data dir for a repository without an index (#147)", async () => {
@@ -1809,7 +1809,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
       expect(edit(fx, "x.ts", undefined, {}, bad)).toEqual({ code: 0, out: "", err: "" });
     }
     expect(edit(fx, ".env.ts", SLUG)).toEqual({ code: 0, out: "", err: "" });
-    expect(edit(fx, "credentials.ts", SLUG)).toEqual({ code: 0, out: "", err: "" });
+    expect(edit(fx, "id_rsa.ts", SLUG)).toEqual({ code: 0, out: "", err: "" });
 
     const p = pathsOf(fx.dir);
     writeFileSync(p.dbPath, "this is not a sqlite database");

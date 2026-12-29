@@ -1991,7 +1991,10 @@
       "evidence": [
         "apps/api/src/autoroutes/health.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/autoroutes/health.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/autoroutes/health.ts",
+      "names": [
+        "FastifyInstance"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/autoroutes/health.ts",
@@ -2020,7 +2023,10 @@
       "evidence": [
         "apps/api/src/autoroutes/users/index.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/autoroutes/users/index.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/autoroutes/users/index.ts",
+      "names": [
+        "FastifyInstance"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/autoroutes/users/index.ts",
@@ -2031,7 +2037,12 @@
       "evidence": [
         "apps/api/src/autoroutes/users/index.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/autoroutes/users/index.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/autoroutes/users/index.ts",
+      "names": [
+        "createUser",
+        "getUser",
+        "listUsers"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/autoroutes/users/index.ts",
@@ -2060,7 +2071,10 @@
       "evidence": [
         "apps/api/src/controllers/comments.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/controllers/comments.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/controllers/comments.ts",
+      "names": [
+        "FastifyRequest"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/controllers/comments.ts",
@@ -2071,7 +2085,10 @@
       "evidence": [
         "apps/api/src/controllers/comments.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/controllers/comments.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/controllers/comments.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/controllers/comments.ts",
@@ -2127,7 +2144,11 @@
       "evidence": [
         "apps/api/src/controllers/posts.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/controllers/posts.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/controllers/posts.ts",
+      "names": [
+        "FastifyReply",
+        "FastifyRequest"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/controllers/posts.ts",
@@ -2138,7 +2159,10 @@
       "evidence": [
         "apps/api/src/controllers/posts.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/controllers/posts.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/controllers/posts.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/controllers/posts.ts",
@@ -2248,7 +2272,10 @@
       "evidence": [
         "apps/api/src/controllers/stats.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/controllers/stats.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/controllers/stats.ts",
+      "names": [
+        "listPosts"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/controllers/stats.ts",
@@ -2277,7 +2304,10 @@
       "evidence": [
         "apps/api/src/controllers/users.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/controllers/users.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/controllers/users.ts",
+      "names": [
+        "FastifyRequest"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/controllers/users.ts",
@@ -2288,7 +2318,10 @@
       "evidence": [
         "apps/api/src/controllers/users.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/controllers/users.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/controllers/users.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/controllers/users.ts",
@@ -2389,7 +2422,10 @@
       "evidence": [
         "apps/api/src/plugins/db.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/plugins/db.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/plugins/db.ts",
+      "names": [
+        "FastifyInstance"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/plugins/db.ts",
@@ -2400,7 +2436,10 @@
       "evidence": [
         "apps/api/src/plugins/db.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/plugins/db.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/plugins/db.ts",
+      "names": [
+        "default"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/plugins/db.ts",
@@ -2411,7 +2450,10 @@
       "evidence": [
         "apps/api/src/plugins/db.ts:3"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/plugins/db.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/plugins/db.ts",
+      "names": [
+        "db"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/plugins/db.ts",
@@ -2440,7 +2482,10 @@
       "evidence": [
         "apps/api/src/routes/comments.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/routes/comments.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/routes/comments.ts",
+      "names": [
+        "FastifyInstance"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/routes/comments.ts",
@@ -2451,7 +2496,11 @@
       "evidence": [
         "apps/api/src/routes/comments.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/routes/comments.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/routes/comments.ts",
+      "names": [
+        "addComment",
+        "listComments"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/routes/comments.ts",
@@ -2480,7 +2529,10 @@
       "evidence": [
         "apps/api/src/routes/posts.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts",
+      "names": [
+        "FastifyInstance"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/routes/posts.ts",
@@ -2491,7 +2543,14 @@
       "evidence": [
         "apps/api/src/routes/posts.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts",
+      "names": [
+        "createPost",
+        "deletePost",
+        "getPost",
+        "listPosts",
+        "updatePost"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/routes/posts.ts",
@@ -2502,7 +2561,10 @@
       "evidence": [
         "apps/api/src/routes/posts.ts:4"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts",
+      "names": [
+        "commentsRoutes"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/routes/posts.ts",
@@ -2513,7 +2575,10 @@
       "evidence": [
         "apps/api/src/routes/posts.ts:3"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/routes/posts.ts",
+      "names": [
+        "createPostSchema"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/routes/posts.ts",
@@ -2560,7 +2625,10 @@
       "evidence": [
         "apps/api/src/server.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/server.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/server.ts",
+      "names": [
+        "default"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/server.ts",
@@ -2571,7 +2639,11 @@
       "evidence": [
         "apps/api/src/server.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/server.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/server.ts",
+      "names": [
+        "FastifyInstance",
+        "default"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/server.ts",
@@ -2582,7 +2654,10 @@
       "evidence": [
         "apps/api/src/server.ts:5"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/server.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/server.ts",
+      "names": [
+        "getStats"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/server.ts",
@@ -2593,7 +2668,10 @@
       "evidence": [
         "apps/api/src/server.ts:6"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/server.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/server.ts",
+      "names": [
+        "getVersion"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/server.ts",
@@ -2604,7 +2682,10 @@
       "evidence": [
         "apps/api/src/server.ts:7"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/server.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/server.ts",
+      "names": [
+        "VERSION_PATH"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/server.ts",
@@ -2615,7 +2696,10 @@
       "evidence": [
         "apps/api/src/server.ts:8"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/server.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/server.ts",
+      "names": [
+        "default"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/server.ts",
@@ -2626,7 +2710,10 @@
       "evidence": [
         "apps/api/src/server.ts:9"
       ],
-      "fileId": "file:react-router-fastify:apps/api/src/server.ts"
+      "fileId": "file:react-router-fastify:apps/api/src/server.ts",
+      "names": [
+        "postsRoutes"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/api/src/server.ts",
@@ -2664,7 +2751,10 @@
       "evidence": [
         "apps/web-data/src/layouts.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/layouts.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/layouts.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/layouts.tsx",
@@ -2711,7 +2801,10 @@
       "evidence": [
         "apps/web-data/src/memory.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/memory.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/memory.tsx",
+      "names": [
+        "createMemoryRouter"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/memory.tsx",
@@ -2722,7 +2815,10 @@
       "evidence": [
         "apps/web-data/src/memory.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/memory.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/memory.tsx",
+      "names": [
+        "PostDetail"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/memory.tsx",
@@ -2733,7 +2829,10 @@
       "evidence": [
         "apps/web-data/src/memory.tsx:3"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/memory.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/memory.tsx",
+      "names": [
+        "PostList"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/memory.tsx",
@@ -2762,7 +2861,11 @@
       "evidence": [
         "apps/web-data/src/pages/Comments.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/pages/Comments.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/pages/Comments.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/pages/Comments.tsx",
@@ -2773,7 +2876,10 @@
       "evidence": [
         "apps/web-data/src/pages/Comments.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/pages/Comments.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/pages/Comments.tsx",
+      "names": [
+        "useParams"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/pages/Comments.tsx",
@@ -2874,7 +2980,11 @@
       "evidence": [
         "apps/web-data/src/pages/PostDetail.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostDetail.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostDetail.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/pages/PostDetail.tsx",
@@ -2885,7 +2995,11 @@
       "evidence": [
         "apps/web-data/src/pages/PostDetail.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostDetail.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostDetail.tsx",
+      "names": [
+        "Outlet",
+        "useParams"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/pages/PostDetail.tsx",
@@ -2914,7 +3028,11 @@
       "evidence": [
         "apps/web-data/src/pages/PostList.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostList.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostList.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/pages/PostList.tsx",
@@ -2943,7 +3061,10 @@
       "evidence": [
         "apps/web-data/src/pages/PostsLayout.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostsLayout.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/pages/PostsLayout.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/pages/PostsLayout.tsx",
@@ -2990,7 +3111,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "createBrowserRouter"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3001,7 +3125,11 @@
       "evidence": [
         "apps/web-data/src/router.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "AuthLayout",
+        "RootLayout"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3012,7 +3140,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:3"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "Comments"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3023,7 +3154,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:4"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "Home"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3034,7 +3168,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:5"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "Login"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3045,7 +3182,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:6"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "NewPost"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3056,7 +3196,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:7"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "NotFound"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3067,7 +3210,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:8"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "PostDetail"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3078,7 +3224,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:9"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "PostList"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3089,7 +3238,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:10"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "PostsLayout"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3100,7 +3252,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:11"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "Register"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3111,7 +3266,10 @@
       "evidence": [
         "apps/web-data/src/router.tsx:39"
       ],
-      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx"
+      "fileId": "file:react-router-fastify:apps/web-data/src/router.tsx",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-data/src/router.tsx",
@@ -3158,7 +3316,12 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "BrowserRouter",
+        "Route",
+        "Routes"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3169,7 +3332,10 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "About"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3180,7 +3346,10 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:3"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "Home"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3191,7 +3360,10 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:4"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "Layout"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3202,7 +3374,10 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:5"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "NotFound"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3213,7 +3388,10 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:6"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "PostsSection"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3224,7 +3402,10 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:7"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "UserProfile"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3235,7 +3416,10 @@
       "evidence": [
         "apps/web-declarative/src/App.tsx:8"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
+      "names": [
+        "Users"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/App.tsx",
@@ -3300,7 +3484,10 @@
       "evidence": [
         "apps/web-declarative/src/pages/Layout.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/Layout.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/Layout.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/Layout.tsx",
@@ -3365,7 +3552,11 @@
       "evidence": [
         "apps/web-declarative/src/pages/PostDetail.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostDetail.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostDetail.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/PostDetail.tsx",
@@ -3376,7 +3567,10 @@
       "evidence": [
         "apps/web-declarative/src/pages/PostDetail.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostDetail.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostDetail.tsx",
+      "names": [
+        "useParams"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/PostDetail.tsx",
@@ -3405,7 +3599,11 @@
       "evidence": [
         "apps/web-declarative/src/pages/PostList.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostList.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostList.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/PostList.tsx",
@@ -3434,7 +3632,11 @@
       "evidence": [
         "apps/web-declarative/src/pages/PostsSection.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
+      "names": [
+        "Route",
+        "Routes"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
@@ -3445,7 +3647,10 @@
       "evidence": [
         "apps/web-declarative/src/pages/PostsSection.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
+      "names": [
+        "NewPost"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
@@ -3456,7 +3661,10 @@
       "evidence": [
         "apps/web-declarative/src/pages/PostsSection.tsx:3"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
+      "names": [
+        "PostDetail"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
@@ -3467,7 +3675,10 @@
       "evidence": [
         "apps/web-declarative/src/pages/PostsSection.tsx:4"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
+      "names": [
+        "PostList"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/PostsSection.tsx",
@@ -3496,7 +3707,11 @@
       "evidence": [
         "apps/web-declarative/src/pages/UserProfile.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/UserProfile.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/UserProfile.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/UserProfile.tsx",
@@ -3507,7 +3722,10 @@
       "evidence": [
         "apps/web-declarative/src/pages/UserProfile.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/UserProfile.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/UserProfile.tsx",
+      "names": [
+        "useParams"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/UserProfile.tsx",
@@ -3536,7 +3754,11 @@
       "evidence": [
         "apps/web-declarative/src/pages/Users.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/Users.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/Users.tsx",
+      "names": [
+        "useEffect",
+        "useState"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/Users.tsx",
@@ -3547,7 +3769,10 @@
       "evidence": [
         "apps/web-declarative/src/pages/Users.tsx:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/Users.tsx"
+      "fileId": "file:react-router-fastify:apps/web-declarative/src/pages/Users.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-declarative/src/pages/Users.tsx",
@@ -3594,7 +3819,10 @@
       "evidence": [
         "apps/web-framework/app/admin/user.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/admin/user.tsx"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/admin/user.tsx",
+      "names": [
+        "LoaderFunctionArgs"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/admin/user.tsx",
@@ -3749,7 +3977,10 @@
       "evidence": [
         "apps/web-framework/app/layouts/dashboard.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/layouts/dashboard.tsx"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/layouts/dashboard.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/layouts/dashboard.tsx",
@@ -3778,7 +4009,10 @@
       "evidence": [
         "apps/web-framework/app/root.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/root.tsx"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/root.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/root.tsx",
@@ -3807,7 +4041,14 @@
       "evidence": [
         "apps/web-framework/app/routes.ts:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/routes.ts"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/routes.ts",
+      "names": [
+        "RouteConfig",
+        "index",
+        "layout",
+        "prefix",
+        "route"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/routes.ts",
@@ -3818,7 +4059,10 @@
       "evidence": [
         "apps/web-framework/app/routes.ts:2"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/routes.ts"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/routes.ts",
+      "names": [
+        "flatRoutes"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/routes.ts",
@@ -3901,7 +4145,10 @@
       "evidence": [
         "apps/web-framework/app/routes/flat/_auth.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/routes/flat/_auth.tsx"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/routes/flat/_auth.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/routes/flat/_auth.tsx",
@@ -3948,7 +4195,10 @@
       "evidence": [
         "apps/web-framework/app/routes/flat/articles.$articleId.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/routes/flat/articles.$articleId.tsx"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/routes/flat/articles.$articleId.tsx",
+      "names": [
+        "LoaderFunctionArgs"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/routes/flat/articles.$articleId.tsx",
@@ -4031,7 +4281,10 @@
       "evidence": [
         "apps/web-framework/app/routes/flat/articles.tsx:1"
       ],
-      "fileId": "file:react-router-fastify:apps/web-framework/app/routes/flat/articles.tsx"
+      "fileId": "file:react-router-fastify:apps/web-framework/app/routes/flat/articles.tsx",
+      "names": [
+        "Outlet"
+      ]
     },
     {
       "src": "file:react-router-fastify:apps/web-framework/app/routes/flat/articles.tsx",
@@ -4114,7 +4367,10 @@
       "evidence": [
         "packages/db/src/client.ts:1"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/client.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/client.ts",
+      "names": [
+        "drizzle"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/client.ts",
@@ -4141,7 +4397,10 @@
       "confidence": "high",
       "count": 1,
       "evidence": [],
-      "fileId": "file:react-router-fastify:packages/db/src/index.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/index.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/index.ts",
@@ -4150,7 +4409,10 @@
       "confidence": "high",
       "count": 1,
       "evidence": [],
-      "fileId": "file:react-router-fastify:packages/db/src/index.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/index.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/index.ts",
@@ -4159,7 +4421,10 @@
       "confidence": "high",
       "count": 1,
       "evidence": [],
-      "fileId": "file:react-router-fastify:packages/db/src/index.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/index.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/index.ts",
@@ -4168,7 +4433,10 @@
       "confidence": "high",
       "count": 1,
       "evidence": [],
-      "fileId": "file:react-router-fastify:packages/db/src/index.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/index.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/index.ts",
@@ -4177,7 +4445,10 @@
       "confidence": "high",
       "count": 1,
       "evidence": [],
-      "fileId": "file:react-router-fastify:packages/db/src/index.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/index.ts",
+      "names": [
+        "*"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/index.ts",
@@ -4314,7 +4585,10 @@
       "evidence": [
         "packages/db/src/queries/comments.ts:1"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/comments.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/comments.ts",
+      "names": [
+        "eq"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/comments.ts",
@@ -4325,7 +4599,10 @@
       "evidence": [
         "packages/db/src/queries/comments.ts:2"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/comments.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/comments.ts",
+      "names": [
+        "db"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/comments.ts",
@@ -4336,7 +4613,11 @@
       "evidence": [
         "packages/db/src/queries/comments.ts:3"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/comments.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/comments.ts",
+      "names": [
+        "comments",
+        "users"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/comments.ts",
@@ -4383,7 +4664,10 @@
       "evidence": [
         "packages/db/src/queries/posts.ts:1"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/posts.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/posts.ts",
+      "names": [
+        "eq"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/posts.ts",
@@ -4394,7 +4678,10 @@
       "evidence": [
         "packages/db/src/queries/posts.ts:2"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/posts.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/posts.ts",
+      "names": [
+        "db"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/posts.ts",
@@ -4405,7 +4692,10 @@
       "evidence": [
         "packages/db/src/queries/posts.ts:3"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/posts.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/posts.ts",
+      "names": [
+        "posts"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/posts.ts",
@@ -4506,7 +4796,10 @@
       "evidence": [
         "packages/db/src/queries/users.ts:1"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/users.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/users.ts",
+      "names": [
+        "eq"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/users.ts",
@@ -4517,7 +4810,10 @@
       "evidence": [
         "packages/db/src/queries/users.ts:2"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/users.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/users.ts",
+      "names": [
+        "db"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/users.ts",
@@ -4528,7 +4824,10 @@
       "evidence": [
         "packages/db/src/queries/users.ts:3"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/queries/users.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/queries/users.ts",
+      "names": [
+        "users"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/queries/users.ts",
@@ -4593,7 +4892,12 @@
       "evidence": [
         "packages/db/src/schema.ts:1"
       ],
-      "fileId": "file:react-router-fastify:packages/db/src/schema.ts"
+      "fileId": "file:react-router-fastify:packages/db/src/schema.ts",
+      "names": [
+        "pgTable",
+        "text",
+        "timestamp"
+      ]
     },
     {
       "src": "file:react-router-fastify:packages/db/src/schema.ts",
