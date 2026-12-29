@@ -33,6 +33,7 @@ import {
 import type { Command } from "commander";
 import { table } from "./lookup.js";
 import { type LintCliOptions, runRulesLint } from "./rulesLint.js";
+import { runRulesSuggest } from "./rulesSuggest.js";
 import { EXIT_ERROR, EXIT_OK, fail, writeStdout } from "./shared.js";
 
 const MODES: readonly string[] = ["off", "warn", "block"];
@@ -412,6 +413,20 @@ export function registerRules(program: Command): void {
     .option("--json", "print JSON")
     .action(async (opts: LintCliOptions) => {
       process.exitCode = await runRulesLint(opts);
+    });
+
+  rules
+    .command("suggest")
+    .description(
+      "Suggest curated linters or plugins for this repo's languages that are not yet installed (prints install commands; never installs)",
+    )
+    .option("--json", "print JSON")
+    .action((opts: { json?: boolean }) => {
+      try {
+        process.exitCode = runRulesSuggest(opts);
+      } catch (err) {
+        process.exitCode = fail(err);
+      }
     });
 
   rules
