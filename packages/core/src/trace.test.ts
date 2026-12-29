@@ -289,4 +289,55 @@ describe("cycles", () => {
       s.close();
     }
   });
+
+  it("handles a dense upward fan-in graph quickly and respects maxSteps", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-trace-dense-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-trace-dense-d-"));
+    cleanups.push(
+      () => rmSync(dir, { recursive: true, force: true }),
+      () => rmSync(data, { recursive: true, force: true }),
+    );
+    const callers = 250;
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "dense", version: "1.0.0" }));
+    writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ compilerOptions: { strict: true } }));
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "src/hub.ts"), "export function hub(x: number): number { return x + 1; }\n");
+    for (let i = 0; i < callers; i++) {
+      writeFileSync(
+        join(dir, `src/c${i}.ts`),
+        `import { hub } from "./hub";\nexport function c${i}(x: number): number { return hub(x); }\n`,
+      );
+    }
+    const git = (...args: string[]) => execFileSync("git", args, { cwd: dir, stdio: "ignore" });
+    git("init", "-q", "-b", "main");
+    git("add", "-A");
+    git(
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@example.invalid",
+      "-c",
+      "commit.gpgsign=false",
+      "commit",
+      "-qm",
+      "dense",
+    );
+    const paths = resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    await indexRepo(paths, { layer: "main" });
+    const s = openStore(paths.dbPath);
+    try {
+      const hubId = `sym:${paths.repo}:src/hub.ts#hub`;
+      const t0 = Date.now();
+      const full = trace(s, hubId, { direction: "up" });
+      expect(Date.now() - t0).toBeLessThan(2000);
+      expect(full?.truncated).toBe(false);
+      expect(full?.omitted).toBe(callers);
+
+      const limited = trace(s, hubId, { direction: "up", maxSteps: 10 });
+      expect(limited?.truncated).toBe(true);
+      expect(limited?.gaps.some((g) => g.startsWith("step budget"))).toBe(true);
+    } finally {
+      s.close();
+    }
+  });
 });

@@ -4,11 +4,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { Adapter } from "./adapters/framework.js";
 import { parseProgram } from "./adapters/framework.js";
-import { type ExternalRepos, runAdapters } from "./adapters/index.js";
+import { ADAPTERS, type ExternalRepos, runAdapters } from "./adapters/index.js";
 import { type CodePlumbConfig, loadConfig } from "./config/index.js";
-import { discoverFiles, isIndexable } from "./discover/index.js";
+import { discoverFiles, discoverTargetFiles, isIndexable } from "./discover/index.js";
 import { hashSymbol } from "./hash/index.js";
-import { fileId as makeFileId, pathOfFileId, repoOfId } from "./ids.js";
+import { fileIdOfSymId, fileId as makeFileId, pathOfFileId, repoOfId } from "./ids.js";
 import {
   createLangResolver,
   detectAllWorkspaces,
@@ -17,7 +17,7 @@ import {
   parseFile,
 } from "./lang/index.js";
 import { langIdByExtension } from "./lang/langs.js";
-import { encodeParsed, LazyParsedMap, ParseCache } from "./parse/cache.js";
+import { decodeParsed, encodeParsed, LazyParsedMap, ParseCache } from "./parse/cache.js";
 import type { ParsedFile } from "./parse/index.js";
 import { type CodePlumbPaths, ensureDataDir } from "./paths/index.js";
 import { type LoadedRecipe, loadRecipe, recipeNotes } from "./recipe/load.js";
@@ -44,6 +44,7 @@ import {
   restrictScipEdges,
   runIndexers,
   runKondo,
+  SCIP_EDGE_KINDS,
   type ScipMadeSymbol,
   type ScipStats,
   withScipEdges,
@@ -537,25 +538,224 @@ async function indexOneRepo(
   const pAdd = (k: string, dt: number): void => {
     if (prof) pTimes[k] = (pTimes[k] ?? 0) + dt;
   };
-  let p0 = prof ? performance.now() : 0;
-  const discovered = discoverFiles(paths, config, workspaces);
-  pAdd("discover", prof ? performance.now() - p0 : 0);
-  const entries = new Map<string, Entry>();
-  for (const d of discovered) {
-    entries.set(d.path, {
-      path: d.path,
-      id: makeFileId(repo, d.path),
-      workspaceId: d.workspaceId,
-      mtimeMs: d.mtimeMs,
-    });
-  }
+  let p0 = 0;
+  // Load recipe early so we can detect query files and decide whether the O(edit) targeted path applies.
+  const recipe =
+    opts.recipe ?? loadRecipe(root, { layer }, { requireApproval: config.recipes.requireApproval });
   const targets = new Set<string>();
   if (opts.files) {
     for (const raw of opts.files) {
       const p = raw.split(path.sep).join("/").replace(/^\.\//, "");
       if (!isIndexable(p, config)) continue;
       targets.add(p);
-      if (!entries.has(p)) {
+    }
+  }
+  const queryIds = new Set(
+    (opts.files ?? [])
+      .map((raw) => raw.split(path.sep).join("/").replace(/^\.\//, ""))
+      .filter((p) => !isIndexable(p, config) && isQueryFile(recipe.recipe, p))
+      .map((p) => makeFileId(repo, p)),
+  );
+  const scipRaw = opts.scip ?? config.precise?.scip;
+  let scipFiles = (scipRaw === undefined ? [] : Array.isArray(scipRaw) ? scipRaw : [scipRaw]).map((f) =>
+    path.resolve(root, f),
+  );
+  const recipeOnly = opts.recipeOnly === true;
+  const preciseActive =
+    !recipeOnly &&
+    scipRaw === undefined &&
+    opts.precise !== false &&
+    config.precise?.mode !== "off" &&
+    process.env.CODEPLUMB_PRECISE !== "off";
+  if (preciseActive && !(layer === "main" && !opts.files && !sources && opts.runIndexers !== false)) {
+    scipFiles = existingScipFiles(paths.dataDir, repo);
+  }
+
+  // O(edit) fast path for targeted working-layer updates of already-indexed files (no full-repo git ls-files,
+  // no full-repo read/hash, no full parse-cache loadAll, no full .scip protobuf decode). Newly created files,
+  // query files, explicit --scip, and cross-repo reresolve fall back to the full path so importNeedles and
+  // cross-file definitions stay exact.
+  let existingFiles: Map<string, FileRecord> | undefined;
+  let fastTargeted = false;
+  if (
+    layer === "working" &&
+    opts.files !== undefined &&
+    opts.files.length > 0 &&
+    sources === undefined &&
+    (opts.reresolve === undefined || opts.reresolve.length === 0) &&
+    scipRaw === undefined &&
+    queryIds.size === 0 &&
+    targets.size > 0
+  ) {
+    existingFiles = new Map();
+    for (const f of store.effectiveFiles()) {
+      if (languageOfPath(f.path) !== undefined) existingFiles.set(f.id, f);
+    }
+    if (existingFiles.size > 0 && [...targets].every((p) => existingFiles?.has(makeFileId(repo, p)))) {
+      fastTargeted = true;
+      // Do not decode the full .scip protobuf on single-file working edits; untouched files and unchanged
+      // importers keep their stored SCIP edges below.
+      scipFiles = [];
+    }
+  }
+
+  const entries = new Map<string, Entry>();
+  const parsed = new LazyParsedMap();
+  let present: Entry[] = [];
+  let entriesById = new Map<string, Entry>();
+  const readEntrySync = (e: Entry): Entry => {
+    if (e.source !== undefined) return e;
+    try {
+      const bytes = fs.readFileSync(path.join(root, e.path));
+      const filled: Entry = { ...e, source: bytes.toString("utf8"), contentHash: sha256(bytes) };
+      entriesById.set(e.id, filled);
+      return filled;
+    } catch {
+      return e;
+    }
+  };
+  const adapterFiles = (): {
+    path: string;
+    id: string;
+    workspaceId: string;
+    source: string;
+  }[] => {
+    if (!fastTargeted) {
+      return present.map((e) => ({
+        path: e.path,
+        id: e.id,
+        workspaceId: e.workspaceId,
+        source: e.source as string,
+      }));
+    }
+    const activeAdapters = opts.adapters ?? ADAPTERS;
+    const dummyCtx = {
+      root,
+      repo,
+      workspaces,
+      files: [],
+      parsed,
+      resolver,
+      recipe,
+    };
+    const applyingWsIds = new Set<string>();
+    for (const a of activeAdapters) {
+      for (const ws of workspaces) {
+        if (a.appliesTo(ws, dummyCtx)) applyingWsIds.add(ws.id);
+      }
+    }
+    if (applyingWsIds.size === 0) return [];
+    const subset = new Set<string>([...present.map((e) => e.id), ...store.filesWithAdapterOutput()]);
+    for (const e of entriesById.values()) {
+      if (applyingWsIds.has(e.workspaceId)) subset.add(e.id);
+    }
+    const out: { path: string; id: string; workspaceId: string; source: string }[] = [];
+    for (const id of subset) {
+      const e = entriesById.get(id);
+      if (!e) continue;
+      const loaded = readEntrySync(e);
+      if (loaded.source === undefined) continue;
+      if (!parsed.has(id) || parsed.get(id) === undefined) continue;
+      out.push({ path: loaded.path, id: loaded.id, workspaceId: loaded.workspaceId, source: loaded.source });
+    }
+    return out;
+  };
+
+  if (fastTargeted && existingFiles) {
+    for (const f of existingFiles.values()) {
+      entries.set(f.path, {
+        path: f.path,
+        id: f.id,
+        workspaceId: f.workspaceId ?? workspaceForPath(workspaces, f.path).id,
+        mtimeMs: f.mtimeMs,
+        contentHash: f.contentHash,
+      });
+    }
+    const targetList = [...targets];
+    const discoveredTargets = discoverTargetFiles(paths, config, workspaces, targetList);
+    const liveTargets = new Set(discoveredTargets.map((d) => d.path));
+    const toRead: Entry[] = [];
+    for (const d of discoveredTargets) {
+      const e: Entry = {
+        path: d.path,
+        id: makeFileId(repo, d.path),
+        workspaceId: d.workspaceId,
+        mtimeMs: d.mtimeMs,
+      };
+      entries.set(d.path, e);
+      toRead.push(e);
+    }
+    // Remove targets that were deleted or became skipped/unindexable on disk.
+    for (const p of targetList) {
+      if (!liveTargets.has(p)) entries.delete(p);
+    }
+    entriesById = new Map([...entries.values()].map((e) => [e.id, e]));
+    const readTargets = await mapPool(toRead, READ_CONCURRENCY, (e) => readEntry(root, e, sources));
+    present = readTargets.filter((e) => e.source !== undefined);
+    const presentTargetIds = new Set(present.map((e) => e.id));
+    for (const e of present) entriesById.set(e.id, e);
+
+    // Register all other known repo files for lazy on-demand loading via ParseCache.get / disk fallback.
+    for (const e of entries.values()) {
+      if (!presentTargetIds.has(e.id) && !targets.has(e.path)) {
+        parsed.addKnown(e.id);
+      }
+    }
+    parsed.setLoader((id) => {
+      const e = entriesById.get(id);
+      if (!e) return undefined;
+      if (e.contentHash !== undefined) {
+        const hit = cache?.get(id);
+        if (hit && hit.hash === `${repo}\n${e.contentHash}`) return decodeParsed(hit.data);
+      }
+      const loaded = readEntrySync(e);
+      if (loaded.source === undefined) return undefined;
+      const hit = cache?.get(id);
+      if (hit && hit.hash === `${repo}\n${loaded.contentHash}`) return decodeParsed(hit.data);
+      const pf = parseFile(repo, loaded.path, loaded.source);
+      cache?.save([{ key: id, hash: `${repo}\n${loaded.contentHash}`, data: encodeParsed(pf) }]);
+      return pf;
+    });
+
+    const fresh: { key: string; hash: string; data: string }[] = [];
+    for (const e of present) {
+      seen.add(e.id);
+      const hit = cache?.get(e.id);
+      if (hit && hit.hash === `${repo}\n${e.contentHash}`) {
+        parsed.setRaw(e.id, hit.data);
+        continue;
+      }
+      const pf = parseFile(repo, e.path, e.source as string);
+      parsed.set(e.id, pf);
+      fresh.push({ key: e.id, hash: `${repo}\n${e.contentHash}`, data: encodeParsed(pf) });
+    }
+    if (fresh.length > 0) cache?.save(fresh);
+  } else {
+    p0 = prof ? performance.now() : 0;
+    const discovered = discoverFiles(paths, config, workspaces);
+    pAdd("discover", prof ? performance.now() - p0 : 0);
+    for (const d of discovered) {
+      entries.set(d.path, {
+        path: d.path,
+        id: makeFileId(repo, d.path),
+        workspaceId: d.workspaceId,
+        mtimeMs: d.mtimeMs,
+      });
+    }
+    if (opts.files) {
+      for (const p of targets) {
+        if (!entries.has(p)) {
+          entries.set(p, {
+            path: p,
+            id: makeFileId(repo, p),
+            workspaceId: workspaceForPath(workspaces, p).id,
+            mtimeMs: 0,
+          });
+        }
+      }
+    }
+    for (const [p] of sources ?? []) {
+      if (!entries.has(p) && isIndexable(p, config)) {
         entries.set(p, {
           path: p,
           id: makeFileId(repo, p),
@@ -564,49 +764,39 @@ async function indexOneRepo(
         });
       }
     }
-  }
-  for (const [p] of sources ?? []) {
-    if (!entries.has(p) && isIndexable(p, config)) {
-      entries.set(p, {
-        path: p,
-        id: makeFileId(repo, p),
-        workspaceId: workspaceForPath(workspaces, p).id,
-        mtimeMs: 0,
-      });
-    }
-  }
 
-  // 2. Read (bounded concurrency) and parse everything the resolver needs.
-  const list = [...entries.values()].sort((a, b) => cmp(a.path, b.path));
-  p0 = prof ? performance.now() : 0;
-  const read = await mapPool(list, READ_CONCURRENCY, (e) => readEntry(root, e, sources));
-  pAdd("readFiles", prof ? performance.now() - p0 : 0);
-  const present = read.filter((e) => e.source !== undefined);
-  const parsed = new LazyParsedMap();
-  p0 = prof ? performance.now() : 0;
-  const cached = cache?.loadAll();
-  pAdd("cacheLoad", prof ? performance.now() - p0 : 0);
-  const fresh: { key: string; hash: string; data: string }[] = [];
-  let parsedCount = 0;
-  for (const e of present) {
-    seen.add(e.id);
-    if (++parsedCount % TURN_EVERY === 0) await eventLoopTurn();
-    const hit = cached?.get(e.id);
-    if (hit && hit.hash === `${repo}\n${e.contentHash}`) {
-      parsed.setRaw(e.id, hit.data);
-      continue;
+    // 2. Read (bounded concurrency) and parse everything the resolver needs.
+    const list = [...entries.values()].sort((a, b) => cmp(a.path, b.path));
+    p0 = prof ? performance.now() : 0;
+    const read = await mapPool(list, READ_CONCURRENCY, (e) => readEntry(root, e, sources));
+    pAdd("readFiles", prof ? performance.now() - p0 : 0);
+    present = read.filter((e) => e.source !== undefined);
+    entriesById = new Map(present.map((e) => [e.id, e]));
+    p0 = prof ? performance.now() : 0;
+    const cached = cache?.loadAll();
+    pAdd("cacheLoad", prof ? performance.now() - p0 : 0);
+    const fresh: { key: string; hash: string; data: string }[] = [];
+    let parsedCount = 0;
+    for (const e of present) {
+      seen.add(e.id);
+      if (++parsedCount % TURN_EVERY === 0) await eventLoopTurn();
+      const hit = cached?.get(e.id);
+      if (hit && hit.hash === `${repo}\n${e.contentHash}`) {
+        parsed.setRaw(e.id, hit.data);
+        continue;
+      }
+      const tP = prof ? performance.now() : 0;
+      const pf = parseFile(repo, e.path, e.source as string);
+      pAdd("parseFile", prof ? performance.now() - tP : 0);
+      parsed.set(e.id, pf);
+      const tE = prof ? performance.now() : 0;
+      fresh.push({ key: e.id, hash: `${repo}\n${e.contentHash}`, data: encodeParsed(pf) });
+      pAdd("encodeParsed", prof ? performance.now() - tE : 0);
     }
-    const tP = prof ? performance.now() : 0;
-    const pf = parseFile(repo, e.path, e.source as string);
-    pAdd("parseFile", prof ? performance.now() - tP : 0);
-    parsed.set(e.id, pf);
-    const tE = prof ? performance.now() : 0;
-    fresh.push({ key: e.id, hash: `${repo}\n${e.contentHash}`, data: encodeParsed(pf) });
-    pAdd("encodeParsed", prof ? performance.now() - tE : 0);
+    p0 = prof ? performance.now() : 0;
+    cache?.save(fresh);
+    pAdd("cacheSave", prof ? performance.now() - p0 : 0);
   }
-  p0 = prof ? performance.now() : 0;
-  cache?.save(fresh);
-  pAdd("cacheSave", prof ? performance.now() - p0 : 0);
 
   const resolver = createLangResolver({
     root,
@@ -628,20 +818,9 @@ async function indexOneRepo(
   const keptInferred = new Map<string, number>();
   /** Nodes the index adds to files where the parser found none (Rust items a macro call makes; spec section 11). */
   let scipSymbols: Map<string, ScipMadeSymbol[]> | undefined;
-  const scipRaw = opts.scip ?? config.precise?.scip;
-  let scipFiles = (scipRaw === undefined ? [] : Array.isArray(scipRaw) ? scipRaw : [scipRaw]).map((f) =>
-    path.resolve(root, f),
-  );
   let preciseRuns: PreciseRun[] | undefined;
-  const recipeOnly = opts.recipeOnly === true;
   // CODEPLUMB_PRECISE=off has the effect of `precise.mode: "off"` (the test suite sets it so no real indexer runs).
-  if (
-    !recipeOnly &&
-    scipRaw === undefined &&
-    opts.precise !== false &&
-    config.precise?.mode !== "off" &&
-    process.env.CODEPLUMB_PRECISE !== "off"
-  ) {
+  if (preciseActive) {
     if (layer === "main" && !opts.files && !sources && opts.runIndexers !== false) {
       // A full main-layer run starts the indexer of each language present and reads what they wrote.
       const filesByLang = new Map<IndexerLang, string[]>();
@@ -671,9 +850,6 @@ async function indexOneRepo(
       });
       preciseRuns = ran.runs;
       scipFiles = ran.files;
-    } else {
-      // Working-layer, hook and targeted runs never start an indexer: they read the indexes already there.
-      scipFiles = existingScipFiles(paths.dataDir, repo);
     }
   }
   if (scipFiles.length > 0) {
@@ -716,13 +892,8 @@ async function indexOneRepo(
   // Clojure has no SCIP indexer: its precise edges come from clj-kondo's analysis (spec section 11, "Clojure"). A full
   // main-layer run runs clj-kondo and caches the analysis; other runs read the cache, per file while its hash still
   // matches. A missing or failing clj-kondo keeps the Clojure resolver's edges and never fails the run.
-  if (
-    !recipeOnly &&
-    scipRaw === undefined &&
-    opts.precise !== false &&
-    config.precise?.mode !== "off" &&
-    process.env.CODEPLUMB_PRECISE !== "off"
-  ) {
+  // In `fastTargeted`, skip clj-kondo whole-repo cache mapping unless needed.
+  if (preciseActive && !fastTargeted) {
     const clj = present.filter((e) => langIdByExtension(e.path) === "clojure" && parsed.has(e.id));
     if (clj.length > 0) {
       const fresh = layer === "main" && !opts.files && !sources && opts.runIndexers !== false;
@@ -800,9 +971,6 @@ async function indexOneRepo(
   // Framework adapters (routes, server functions, Hono endpoints). Their results depend on other files (route
   // parents, mounts across imports, loader calls), so they run over the full read set on every run; each node and
   // edge is then stored with the file it names, replaced per file like symbols.
-  // The recipe of the tree being indexed: the main layer reads it from HEAD, the working layer from disk.
-  const recipe =
-    opts.recipe ?? loadRecipe(root, { layer }, { requireApproval: config.recipes.requireApproval });
   p0 = prof ? performance.now() : 0;
   const routes = runAdapters(
     {
@@ -811,12 +979,7 @@ async function indexOneRepo(
       workspaces,
       recipe,
       // The framework adapters read TypeScript only; the recipe adapter also reads Go (`Adapter.languages`).
-      files: present.map((e) => ({
-        path: e.path,
-        id: e.id,
-        workspaceId: e.workspaceId,
-        source: e.source as string,
-      })),
+      files: adapterFiles(),
       parsed,
       resolver,
       external: externalOf(store, known, repo, layer),
@@ -830,12 +993,6 @@ async function indexOneRepo(
   // A query file (a text file a recipe's `query` rule reads) has no syntax tree: an edit or deletion of it rewrites
   // the files whose edges come from it, those that name it now and those that named it before.
   const queryOwners = new Set<string>();
-  const queryIds = new Set(
-    (opts.files ?? [])
-      .map((raw) => raw.split(path.sep).join("/").replace(/^\.\//, ""))
-      .filter((p) => !isIndexable(p, config) && isQueryFile(recipe.recipe, p))
-      .map((p) => makeFileId(repo, p)),
-  );
   if (queryIds.size > 0) {
     for (const e of routes.edges) {
       if (e.textFileId && queryIds.has(e.textFileId)) queryOwners.add(e.fileId);
@@ -852,7 +1009,7 @@ async function indexOneRepo(
 
   // 3. Decide what to write.
   const full = !opts.files;
-  const existsNow = new Set(present.map((e) => e.id));
+  const existsNow = new Set((fastTargeted ? [...entries.values()] : present).map((e) => e.id));
   const mainFiles = new Map<string, FileRecord>();
   for (const row of store.db
     .prepare("SELECT id, content_hash FROM files WHERE layer = 'main' AND deleted = 0 AND repo = ?")
@@ -1160,7 +1317,7 @@ async function indexOneRepo(
       // written or deleted (walked on through the ones that changed, which is how a barrel passes a change on),
       // the files that carry adapter output (adapters look across files), and the files whose text names a
       // written file (an import that was waiting for it). Cost follows the edit, not the repository (#360).
-      const presentById = new Map(present.map((e) => [e.id, e]));
+      const presentById = fastTargeted ? entriesById : new Map(present.map((e) => [e.id, e]));
       const checked = new Set<string>();
       const queue = new Set<string>();
       const enqueue = (id: string): void => {
@@ -1169,12 +1326,31 @@ async function indexOneRepo(
       // A file whose working row was just dropped (its content is main's again) changed back, so its importers did too.
       const changedIds = [...written, ...markDeleted, ...clearWorking];
       for (const id of store.effectiveImporters(changedIds)) enqueue(id);
+      if (fastTargeted) {
+        // An existing working row may have dropped its import of a file that was just restored (so effectiveImporters
+        // no longer lists it); re-check live working rows so they regain the edge and drop back to main (#40).
+        for (const r of store.db
+          .prepare("SELECT id FROM files WHERE layer = 'working' AND repo = ? AND deleted = 0")
+          .all(repo) as { id: string }[]) {
+          enqueue(r.id);
+        }
+      }
       for (const id of opts.reresolve ?? []) enqueue(makeFileId(repo, id));
       for (const id of store.filesWithAdapterOutput()) enqueue(id);
       for (const id of [...routeEdges.keys(), ...routeNodes.keys()]) enqueue(id);
-      const needles = importNeedles([...written, ...clearWorking].map(pathOfFileId), workspaces);
-      if (needles.length > 0) {
-        for (const e of present) if (needles.some((n) => (e.source as string).includes(n))) enqueue(e.id);
+      if (!fastTargeted) {
+        const needles = importNeedles([...written, ...clearWorking].map(pathOfFileId), workspaces);
+        if (needles.length > 0) {
+          for (const e of present) if (needles.some((n) => (e.source as string).includes(n))) enqueue(e.id);
+        }
+      }
+      const scipEdgeKindSet = new Set<string>(SCIP_EDGE_KINDS);
+      const changedFileSet = new Set([...written, ...markDeleted, ...clearWorking]);
+      const liveChangedSyms = new Set<string>();
+      if (fastTargeted) {
+        for (const cid of [...written, ...clearWorking]) {
+          for (const sym of store.effectiveSymbols({ fileId: cid })) liveChangedSyms.add(sym.id);
+        }
       }
       while (queue.size > 0) {
         const round = [...queue];
@@ -1192,13 +1368,37 @@ async function indexOneRepo(
         for (const id of round) {
           const file = store.effectiveFile(id);
           if (!file) continue;
+          const prevEdges = eff.get(id) ?? [];
           const fresh = [...edgesOf(id), ...(routeEdges.get(id) ?? [])];
+          let nextEdges = fresh;
+          if (fastTargeted) {
+            const prevScip = prevEdges.filter((e) => e.source === "scip");
+            if (prevScip.length > 0) {
+              const keptScip = prevScip.filter((e) => {
+                const targetFile = fileIdOfSymId(e.dst);
+                return (
+                  targetFile === undefined || !changedFileSet.has(targetFile) || liveChangedSyms.has(e.dst)
+                );
+              });
+              const keptKeys = new Set(keptScip.map((e) => `${e.src}\0${e.dst}\0${e.kind}`));
+              const freshKept = fresh.filter((e) => {
+                if (!scipEdgeKindSet.has(e.kind)) return true;
+                const tf = fileIdOfSymId(e.dst);
+                return (
+                  tf !== undefined && changedFileSet.has(tf) && !keptKeys.has(`${e.src}\0${e.dst}\0${e.kind}`)
+                );
+              });
+              nextEdges = [...freshKept, ...keptScip].sort(
+                (a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst) || cmp(a.kind, b.kind),
+              );
+            }
+          }
           const freshNodes = routeNodes.get(id) ?? [];
-          if (sameEdges(fresh, eff.get(id) ?? []) && sameNodes(freshNodes, effNodes.get(id) ?? [])) continue;
-          store.replaceFile(layer, file, store.effectiveSymbols({ fileId: id }), fresh, freshNodes);
+          if (sameEdges(nextEdges, prevEdges) && sameNodes(freshNodes, effNodes.get(id) ?? [])) continue;
+          store.replaceFile(layer, file, store.effectiveSymbols({ fileId: id }), nextEdges, freshNodes);
           written.add(id);
           changed.push(id);
-          result.edges += fresh.length;
+          result.edges += nextEdges.length;
         }
         for (const id of store.effectiveImporters(changed)) enqueue(id);
       }

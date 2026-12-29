@@ -124,7 +124,11 @@
       "evidence": [
         "apps/shop/src/main.ts:1"
       ],
-      "fileId": "file:nx:apps/shop/src/main.ts"
+      "fileId": "file:nx:apps/shop/src/main.ts",
+      "names": [
+        "addItem",
+        "totalPrice"
+      ]
     },
     {
       "src": "file:nx:apps/shop/src/main.ts",
@@ -209,7 +213,12 @@
       "confidence": "high",
       "count": 3,
       "evidence": [],
-      "fileId": "file:nx:libs/cart/src/index.ts"
+      "fileId": "file:nx:libs/cart/src/index.ts",
+      "names": [
+        "CartItem",
+        "addItem",
+        "totalPrice"
+      ]
     },
     {
       "src": "file:nx:libs/cart/src/index.ts",

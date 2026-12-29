@@ -188,6 +188,7 @@ interface EdgeRow {
   text_file_id: string | null;
   source: "scip" | null;
   calls: string | null;
+  names: string | null;
 }
 
 /** 64 little-endian uint32 values, regardless of host byte order. */
@@ -248,6 +249,7 @@ const toEdge = (r: EdgeRow): EdgeRecord => ({
   ...(r.text_file_id ? { textFileId: r.text_file_id } : {}),
   ...(r.source ? { source: r.source } : {}),
   ...(r.calls ? { calls: JSON.parse(r.calls) as EdgeCall[] } : {}),
+  ...(r.names !== null ? { names: JSON.parse(r.names) as string[] } : {}),
 });
 
 interface WorkspaceRow {
@@ -537,12 +539,12 @@ export function createStore(db: Database, entryRepo?: string): Store {
           );
         }
         const ei = stmt(
-          `INSERT INTO edges(src, dst, kind, layer, confidence, count, evidence, file_id, level, text_file_id, source, calls)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+          `INSERT INTO edges(src, dst, kind, layer, confidence, count, evidence, file_id, level, text_file_id, source, calls, names)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(src, dst, kind, layer) DO UPDATE SET confidence = excluded.confidence,
              count = excluded.count, evidence = excluded.evidence, file_id = excluded.file_id,
              level = excluded.level, text_file_id = excluded.text_file_id, source = excluded.source,
-             calls = excluded.calls`,
+             calls = excluded.calls, names = excluded.names`,
         );
         for (const e of edges) {
           ei.run(
@@ -558,6 +560,7 @@ export function createStore(db: Database, entryRepo?: string): Store {
             e.textFileId ?? null,
             e.source ?? null,
             e.calls === undefined ? null : JSON.stringify(e.calls),
+            e.names === undefined ? null : JSON.stringify(e.names),
           );
         }
         const ai = stmt(

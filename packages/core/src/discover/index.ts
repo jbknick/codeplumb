@@ -21,6 +21,7 @@ export const MAX_FILE_BYTES = 1024 * 1024;
 /**
  * Sensitive path patterns (spec section 5). Matched by path only, never by content.
  * Exported so the MCP server and hooks reuse the same list.
+ * Data-only patterns (`credentials*`, `secrets*`) apply to non-source files so code like `secrets.ts` is indexed.
  */
 export const SENSITIVE_PATTERNS: readonly string[] = [
   ".env*",
@@ -33,6 +34,17 @@ export const SENSITIVE_PATTERNS: readonly string[] = [
   "secrets*",
   "*.tfvars",
 ];
+
+const DATA_ONLY_SENSITIVE_PATTERNS: readonly string[] = ["credentials*", "secrets*"];
+const ALWAYS_SENSITIVE_PATTERNS: readonly string[] = SENSITIVE_PATTERNS.filter(
+  (p) => !DATA_ONLY_SENSITIVE_PATTERNS.includes(p),
+);
+const SOURCE_EXT_RE =
+  /\.(?:[cm]?[jt]sx?|go|java|py|cs|rs|cljc?|cljs|rb|php|kt|kts|swift|c|cc|cpp|cxx|h|hh|hpp|scala|exs?|vue|svelte)$/i;
+
+function isSourcePath(normalizedPath: string): boolean {
+  return languageOfPath(normalizedPath) !== undefined || SOURCE_EXT_RE.test(normalizedPath);
+}
 
 /**
  * Normalize to a clean repo-relative POSIX path, or null when the path is empty, absolute,
@@ -52,7 +64,10 @@ function normalize(repoRelPath: string): string {
 
 /** Path-only sensitivity check: basename and full path (and each directory segment). Never reads the file. */
 export function isSensitive(repoRelPath: string): boolean {
-  return matchesAny(SENSITIVE_PATTERNS, normalize(repoRelPath), true);
+  const norm = normalize(repoRelPath);
+  if (matchesAny(ALWAYS_SENSITIVE_PATTERNS, norm, true)) return true;
+  if (isSourcePath(norm)) return false;
+  return matchesAny(DATA_ONLY_SENSITIVE_PATTERNS, norm, true);
 }
 
 /**
@@ -228,13 +243,7 @@ function lsFiles(root: string, which: readonly string[]): string[] {
   return [...new Set(res.stdout.split("\0").filter((s) => s.length > 0))];
 }
 
-/** Files CodePlumb may parse, sorted by path. Opens only the first 4 KB of a source file of a language with a head check, and never a sensitive file. */
-export function discoverFiles(
-  paths: CodePlumbPaths,
-  config: CodePlumbConfig,
-  ws: WorkspaceRecord[],
-): DiscoveredFile[] {
-  const root = paths.root;
+function createFileFilter(root: string, config: CodePlumbConfig, ws: WorkspaceRecord[]) {
   const nestedCache = new Map<string, boolean>();
   const hasGit = (dir: string): boolean => {
     let v = nestedCache.get(dir);
@@ -249,34 +258,72 @@ export function discoverFiles(
     for (let i = 1; i <= segs.length; i++) if (hasGit(segs.slice(0, i).join("/"))) return true;
     return false;
   };
+  const rejectedDir = directoryRule(root);
+  return (rel: string): { file?: DiscoveredFile; tooLarge?: boolean } => {
+    if (!isIndexable(rel, config)) return {};
+    if (inNestedRepo(rel)) return {};
+    if (rejectedDir(parentOf(rel)) !== undefined) return {};
+    let st: fs.Stats;
+    try {
+      st = fs.lstatSync(path.join(root, rel));
+    } catch {
+      return {}; // tracked but deleted
+    }
+    if (!st.isFile()) return {};
+    if (st.size > MAX_FILE_BYTES) return { tooLarge: true };
+    if (skippedByContent(root, rel)) return {};
+    return {
+      file: { path: rel, workspaceId: workspaceForPath(ws, rel).id, size: st.size, mtimeMs: st.mtimeMs },
+    };
+  };
+}
 
+/**
+ * Checks only the given repo-relative paths using the same indexability, symlink, nested-repo, size and content-head
+ * rules as `discoverFiles`, without calling `git ls-files` or scanning the rest of the repository.
+ */
+export function discoverTargetFiles(
+  paths: CodePlumbPaths,
+  config: CodePlumbConfig,
+  ws: WorkspaceRecord[],
+  relPaths: readonly string[],
+): DiscoveredFile[] {
+  const root = paths.root;
+  try {
+    fs.realpathSync(root);
+  } catch {
+    return [];
+  }
+  const check = createFileFilter(root, config, ws);
+  const out: DiscoveredFile[] = [];
+  for (const rel of relPaths) {
+    const r = check(rel);
+    if (r.file) out.push(r.file);
+  }
+  return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+/** Files CodePlumb may parse, sorted by path. Opens only the first 4 KB of a source file of a language with a head check, and never a sensitive file. */
+export function discoverFiles(
+  paths: CodePlumbPaths,
+  config: CodePlumbConfig,
+  ws: WorkspaceRecord[],
+): DiscoveredFile[] {
+  const root = paths.root;
   // A candidate is rejected when any ancestor directory is a symlink or resolves outside the root.
   try {
     fs.realpathSync(root);
   } catch {
     return [];
   }
-  const rejectedDir = directoryRule(root);
+  const check = createFileFilter(root, config, ws);
 
   const out: DiscoveredFile[] = [];
   let tooLarge = 0;
   for (const rel of listRepoFiles(root)) {
-    if (!isIndexable(rel, config)) continue;
-    if (inNestedRepo(rel)) continue;
-    if (rejectedDir(parentOf(rel)) !== undefined) continue;
-    let st: fs.Stats;
-    try {
-      st = fs.lstatSync(path.join(root, rel));
-    } catch {
-      continue; // tracked but deleted
-    }
-    if (!st.isFile()) continue;
-    if (st.size > MAX_FILE_BYTES) {
-      tooLarge++;
-      continue;
-    }
-    if (skippedByContent(root, rel)) continue;
-    out.push({ path: rel, workspaceId: workspaceForPath(ws, rel).id, size: st.size, mtimeMs: st.mtimeMs });
+    const r = check(rel);
+    if (r.tooLarge) tooLarge++;
+    else if (r.file) out.push(r.file);
   }
   if (tooLarge > 0) process.stderr.write(`codeplumb: skipped ${tooLarge} file(s) larger than 1 MB\n`);
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));

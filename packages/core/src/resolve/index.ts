@@ -146,6 +146,7 @@ export const EVIDENCE_CAP = 20;
 class EdgeBuilder {
   private readonly map = new Map<string, EdgeRecord>();
   private readonly sibling = new Map<string, string>();
+  private readonly importNames = new Map<string, Set<string>>();
   constructor(
     private readonly fileId: string,
     private readonly repo: string,
@@ -174,9 +175,23 @@ class EdgeBuilder {
     }
   }
 
+  addImportName(src: string, dst: string, name: string | undefined): void {
+    const key = `${src}\0${dst}\0imports`;
+    let set = this.importNames.get(key);
+    if (!set) {
+      set = new Set<string>();
+      this.importNames.set(key, set);
+    }
+    if (name !== undefined && name !== "") set.add(name);
+  }
+
   /** An edge into another repo of the workspace notes it as the last evidence entry, past the cap. */
   build(): EdgeRecord[] {
     for (const [key, repo] of this.sibling) this.map.get(key)?.evidence.push(`sibling:${repo}`);
+    for (const [key, names] of this.importNames) {
+      const e = this.map.get(key);
+      if (e) e.names = [...names].sort(cmp);
+    }
     return sortEdges([...this.map.values()]);
   }
 }
@@ -768,17 +783,19 @@ export function createResolver(ctx: ResolveContext): TypeScriptResolver {
     for (const s of pf.symbols) b.add(fileId, s.id, "contains", "high");
 
     // imports: one edge per target; count = bindings. Re-export sources count as dependencies too.
-    const addImport = (spec: string, line?: number, require = false): void => {
+    const addImport = (spec: string, line?: number, require = false, name?: string): void => {
       const c = classified(fileId, spec, require);
       let dst: string | null = null;
       if (c.class === "file" && c.fileId) dst = c.fileId;
       else if (c.class === "external" && c.pkg) dst = `ext:${c.pkg}`;
       if (!dst || dst === fileId) return;
       b.add(fileId, dst, "imports", "high", line === undefined ? undefined : `${rel}:${line}`);
+      b.addImportName(fileId, dst, name);
     };
-    for (const i of pf.imports) addImport(i.specifier, i.line, i.require === true);
+    for (const i of pf.imports) addImport(i.specifier, i.line, i.require === true, i.imported);
     for (const e of pf.exports)
-      if (e.fromSpecifier !== undefined) addImport(e.fromSpecifier, undefined, e.require === true);
+      if (e.fromSpecifier !== undefined)
+        addImport(e.fromSpecifier, undefined, e.require === true, e.star ? "*" : (e.local ?? e.exported));
 
     // exports: file -> original symbol
     const exportNames = new Set<string>();

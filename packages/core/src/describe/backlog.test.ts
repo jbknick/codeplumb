@@ -218,7 +218,7 @@ describe("syncBacklog", () => {
 
   it("skips sensitive paths", () => {
     const store = openStore(":memory:");
-    putFile(store, "config/secrets.ts", [fakeSymbol("config/secrets.ts", "getKey")]);
+    putFile(store, "config/.env.ts", [fakeSymbol("config/.env.ts", "getKey")]);
     expect(syncBacklog(store, { root: "/nonexistent" })).toEqual({
       enqueued: 0,
       templated: 0,
@@ -296,13 +296,13 @@ describe("claimBatch and releaseExpiredClaims", () => {
 
   it("drops rows on sensitive paths without building a sheet", () => {
     const store = openStore(":memory:");
-    const s = fakeSymbol("config/secrets.ts", "getKey");
-    putFile(store, "config/secrets.ts", [s]);
+    const s = fakeSymbol("config/.env.ts", "getKey");
+    putFile(store, "config/.env.ts", [s]);
     store.db
       .prepare("INSERT INTO backlog(content_key, symbol_id, priority, status) VALUES (?, ?, 0, 'pending')")
       .run(contentKey(s.exactHash), s.id);
     const r = claimBatch(store, "w", 5, {
-      sources: new Map([["config/secrets.ts", "export function getKey() {}"]]),
+      sources: new Map([["config/.env.ts", "export function getKey() {}"]]),
     });
     expect(r.items).toEqual([]);
     expect(backlog(store)).toHaveLength(0);
