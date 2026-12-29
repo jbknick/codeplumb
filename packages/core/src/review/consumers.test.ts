@@ -359,3 +359,108 @@ describe("a hub's consumers are one entry (#294)", () => {
     expect(directIds).toContain("file:pnpm-turbo:packages/utils/src/reexportChanged.ts");
   });
 });
+
+describe("direct and potential consumers are ranked like reachable ones (#44)", () => {
+  async function rankedFixture(files: Record<string, string>, repo = "ranked") {
+    const fx = await materializeFiles(files, repo);
+    fixtures.push(fx);
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-rank-data-"));
+    dataDirs.push(data);
+    const paths: CodePlumbPaths = resolvePaths(fx.dir, {
+      HOME: join(data, "home"),
+      CLAUDE_PLUGIN_DATA: data,
+    });
+    await indexRepo(paths, { layer: "main" });
+    const store = openStore(paths.dbPath);
+    stores.push(store);
+    return store;
+  }
+
+  it("ranks direct and potential consumers by hop, pathConfidence (high before low), then fanIn descending", async () => {
+    const store = await rankedFixture({
+      "package.json": '{ "name": "ranked", "private": true }\n',
+      "src/base.ts": "export function base(x: number): number { return x; }\n",
+      // Three hop-1 callers: zHot has fanIn 2, mWarm has fanIn 1, aCold has fanIn 0.
+      "src/callers.ts": [
+        'import { base } from "./base";',
+        "export function aCold(): number { return base(1); }",
+        "export function mWarm(): number { return base(2); }",
+        "export function zHot(): number { return base(3); }",
+        "export function useHot1(): number { return zHot(); }",
+        "export function useHot2(): number { return zHot(); }",
+        "export function useWarm1(): number { return mWarm(); }",
+      ].join("\n"),
+      // Add a low-confidence edge from aLow to base directly to verify high beats low inside hop 1.
+      "src/other.ts": "export function lowHop1(): number { return 0; }\n",
+      // Add hop-2 fan-in so useHot2 (fanIn 2) ranks above useHot1 (fanIn 1) and useWarm1 (fanIn 0).
+      "src/top.ts": [
+        'import { useHot2, useHot1, useWarm1 } from "./callers";',
+        "export function top1(): number { return useHot2(); }",
+        "export function top2(): number { return useHot2(); }",
+        "export function top3(): number { return useHot1(); }",
+        "export function top4(): number { return useWarm1(); }",
+      ].join("\n"),
+    });
+    const baseId = "sym:ranked:src/base.ts#base";
+    const lowId = "sym:ranked:src/other.ts#lowHop1";
+    store.db
+      .prepare(
+        `INSERT INTO edges(src, dst, kind, layer, confidence, count, evidence, file_id, level, text_file_id, source, calls)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        lowId,
+        baseId,
+        "calls",
+        "main",
+        "low",
+        1,
+        JSON.stringify([{ file: "src/other.ts", line: 1 }]),
+        "file:ranked:src/other.ts",
+        null,
+        null,
+        null,
+        null,
+      );
+    const impact = computeImpact(store, modifiedChanges(store, [baseId]));
+    const c = impact.consumers[0];
+    expect(c?.direct.map((d) => [d.name, d.hop, d.pathConfidence, d.fanIn])).toEqual([
+      ["zHot", 1, "high", 2],
+      ["mWarm", 1, "high", 1],
+      ["aCold", 1, "high", 0],
+      ["lowHop1", 1, "low", 0],
+    ]);
+    expect(c?.potential.map((p) => [p.name, p.hop, p.pathConfidence, p.fanIn])).toEqual([
+      ["useHot2", 2, "high", 2],
+      ["useHot1", 2, "high", 1],
+      ["useWarm1", 2, "high", 1],
+      ["top1", 3, "high", 0],
+      ["top2", 3, "high", 0],
+      ["top3", 3, "high", 0],
+      ["top4", 3, "high", 0],
+    ]);
+  });
+
+  it("keeps higher fanIn direct consumers inside MAX_CONSUMERS when the tier is capped", async () => {
+    const n = MAX_CONSUMERS + 2;
+    const files: Record<string, string> = {
+      "package.json": '{ "name": "capped", "private": true }\n',
+      "src/target.ts": "export function target(x: number): number { return x; }\n",
+      "src/zHot.ts":
+        'import { target } from "./target";\nexport function zHot(): number { return target(0); }\n',
+      "src/hotUsers.ts":
+        'import { zHot } from "./zHot";\nexport function h1(): number { return zHot(); }\nexport function h2(): number { return zHot(); }\n',
+    };
+    for (let i = 0; i < n; i++) {
+      const name = `a${String(i).padStart(3, "0")}`;
+      files[`src/gen/${name}.ts`] =
+        `import { target } from "../target";\nexport function ${name}(): number { return target(${i}); }\n`;
+    }
+    const store = await rankedFixture(files, "capped");
+    const c = computeImpact(store, modifiedChanges(store, ["sym:capped:src/target.ts#target"])).consumers[0];
+    expect(c?.directTotal).toBe(n + 1);
+    expect(c?.direct).toHaveLength(MAX_CONSUMERS);
+    // Alphabetically zHot would be dropped past MAX_CONSUMERS; ranked by fanIn it is first.
+    expect(c?.direct[0]).toMatchObject({ name: "zHot", pathConfidence: "high", fanIn: 2 });
+  }, 60_000);
+});
