@@ -29,11 +29,13 @@ import { registerSearch } from "./commands/search.js";
 import { registerSetup } from "./commands/setup.js";
 import { registerStats } from "./commands/stats.js";
 import { registerTeam } from "./commands/team.js";
+import { registerTelemetry } from "./commands/telemetry.js";
 import { registerTrace } from "./commands/trace.js";
 import { registerUninstall } from "./commands/uninstall.js";
 import { registerUpload } from "./commands/upload.js";
 import { registerUsage } from "./commands/usage.js";
 import { registerWaive } from "./commands/waive.js";
+import { trackCommands } from "./telemetry.js";
 
 // Bundled to plugin/dist/cli.js, so plugin.json is one level up.
 const pluginJson = join(dirname(fileURLToPath(import.meta.url)), "..", ".claude-plugin", "plugin.json");
@@ -72,4 +74,7 @@ registerBaseline(program);
 registerUpload(program);
 registerWaive(program);
 registerReport(program);
+registerTelemetry(program);
+const usage = trackCommands(program, { version });
 await program.parseAsync();
+await usage.finish();

@@ -8,6 +8,7 @@ import {
   resetStaleStore,
   resolvePaths,
   teamOriginUploadOn,
+  telemetryTeamOrg,
 } from "@codeplumb/core";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { cachedEmbedder } from "./embedder.js";
@@ -22,6 +23,7 @@ import { createLogger, type Logger } from "./log.js";
 import { lazyRefresh } from "./refresh.js";
 import { createSessionUploader, type SessionUploader, type SessionUploaderOptions } from "./sessionUpload.js";
 import { createTeamPuller, type TeamPuller } from "./team-pull.js";
+import { createTelemetryRecorder, type TelemetryRecorderOptions } from "./telemetry.js";
 import type { Tool, ToolContext } from "./tool.js";
 import { TOOLS } from "./tools/index.js";
 import { originUploadTool } from "./tools/origin-upload.js";
@@ -43,14 +45,16 @@ export interface ServerOptions {
   teamPull?: { fetch?: typeof fetch; now?: () => number };
   /** For tests: the fetch, the clock and the timers of the session change set upload. */
   sessionUpload?: Pick<SessionUploaderOptions, "fetch" | "now" | "setTimer" | "randomBytes">;
+  /** For tests: the key, the fetch and the timer of the usage analytics. */
+  telemetry?: Pick<TelemetryRecorderOptions, "key" | "fetch" | "setTimer">;
 }
 
-/** What closes a server's session change set; see `closeServer`. */
+/** What closes a server's session change set and sends its last usage counts; see `closeServer`. */
 const closers = new WeakMap<McpServer, () => Promise<void>>();
 
 /**
  * Closes the session change set the server uploaded (a no-op when it uploaded none), within 2 s whatever the team
- * server does, then closes the server. Call it when stdin closes or the process is told to stop.
+ * server does, and sends the last usage counts within 1 s, then closes the server. Call it when stdin closes or the process is told to stop.
  */
 export async function closeServer(server: McpServer): Promise<void> {
   await closers.get(server)?.();
@@ -161,7 +165,16 @@ export function createServer(opts: ServerOptions = {}): McpServer {
             }),
           ...opts.sessionUpload,
         });
-  if (uploader !== undefined) closers.set(server, () => uploader.close());
+  const telemetry = createTelemetryRecorder({
+    env,
+    version: opts.version,
+    agent: () => server.server.getClientVersion()?.name,
+    teamOrg: () => (sessionPaths === undefined ? undefined : telemetryTeamOrg(loadConfig(sessionPaths), env)),
+    ...opts.telemetry,
+  });
+  closers.set(server, async () => {
+    await Promise.all([uploader?.close(), telemetry.close()]);
+  });
 
   // Only the first call may block for the creation of the store; a later one must answer soon.
   let createWaitMs: number | undefined = LONG_CREATE_WAIT_MS;
@@ -191,6 +204,7 @@ export function createServer(opts: ServerOptions = {}): McpServer {
           }),
         );
         queue = run.catch(() => undefined);
+        void run.then((r) => telemetry.record(tool.name, r)).catch(() => undefined);
         return run;
       },
     );
