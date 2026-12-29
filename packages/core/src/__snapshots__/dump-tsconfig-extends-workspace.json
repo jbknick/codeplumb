@@ -175,7 +175,10 @@
       "evidence": [
         "apps/admin/src/main.ts:1"
       ],
-      "fileId": "file:tsconfig-extends-workspace:apps/admin/src/main.ts"
+      "fileId": "file:tsconfig-extends-workspace:apps/admin/src/main.ts",
+      "names": [
+        "isoDay"
+      ]
     },
     {
       "src": "file:tsconfig-extends-workspace:apps/admin/src/main.ts",
@@ -204,7 +207,10 @@
       "evidence": [
         "apps/web/src/app/page.ts:1"
       ],
-      "fileId": "file:tsconfig-extends-workspace:apps/web/src/app/page.ts"
+      "fileId": "file:tsconfig-extends-workspace:apps/web/src/app/page.ts",
+      "names": [
+        "money"
+      ]
     },
     {
       "src": "file:tsconfig-extends-workspace:apps/web/src/app/page.ts",

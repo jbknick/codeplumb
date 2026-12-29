@@ -275,12 +275,8 @@ export function discoverFiles(
 
   const out: DiscoveredFile[] = [];
   let tooLarge = 0;
-  let sensitive = 0;
   for (const rel of listRepoFiles(root)) {
-    if (!isIndexable(rel, config)) {
-      if (isSensitive(rel)) sensitive++;
-      continue;
-    }
+    if (!isIndexable(rel, config)) continue;
     if (inNestedRepo(rel)) continue;
     if (rejectedDir(parentOf(rel)) !== undefined) continue;
     let st: fs.Stats;
@@ -298,6 +294,5 @@ export function discoverFiles(
     out.push({ path: rel, workspaceId: workspaceForPath(ws, rel).id, size: st.size, mtimeMs: st.mtimeMs });
   }
   if (tooLarge > 0) process.stderr.write(`codeplumb: skipped ${tooLarge} file(s) larger than 1 MB\n`);
-  if (sensitive > 0) process.stderr.write(`codeplumb: skipped ${sensitive} sensitive file(s)\n`);
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }

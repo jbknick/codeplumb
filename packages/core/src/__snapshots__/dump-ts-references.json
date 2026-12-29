@@ -158,7 +158,11 @@
       "evidence": [
         "apps/cli/src/main.ts:1"
       ],
-      "fileId": "file:ts-references:apps/cli/src/main.ts"
+      "fileId": "file:ts-references:apps/cli/src/main.ts",
+      "names": [
+        "formatLine",
+        "parseLine"
+      ]
     },
     {
       "src": "file:ts-references:apps/cli/src/main.ts",
@@ -169,7 +173,10 @@
       "evidence": [
         "apps/cli/src/main.ts:2"
       ],
-      "fileId": "file:ts-references:apps/cli/src/main.ts"
+      "fileId": "file:ts-references:apps/cli/src/main.ts",
+      "names": [
+        "padLeft"
+      ]
     },
     {
       "src": "file:ts-references:apps/cli/src/main.ts",
