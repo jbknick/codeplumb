@@ -59,6 +59,7 @@ export * from "./store/index.js";
 export * from "./suppress/index.js";
 export * from "./team/index.js";
 export * from "./telemetry/index.js";
+export * from "./tests/index.js";
 export * from "./text/untrusted.js";
 export * from "./trace.js";
 export * from "./types.js";

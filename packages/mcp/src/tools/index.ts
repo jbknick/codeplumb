@@ -26,6 +26,7 @@ import { rulesAuditSubmitTool } from "./rulesAuditSubmit.js";
 import { rulesForTool } from "./rulesFor.js";
 import { searchTool } from "./search.js";
 import { submitTool } from "./submit.js";
+import { testsTool } from "./tests.js";
 import { traceTool } from "./trace.js";
 
 /**
@@ -62,4 +63,5 @@ export const TOOLS: Tool[] = [
   reviewSubmitTool,
   reviewDisputeTool,
   proposeChangeTool,
+  testsTool,
 ];
