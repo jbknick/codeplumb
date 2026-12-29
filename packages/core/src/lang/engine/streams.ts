@@ -104,52 +104,136 @@ function declaredLocals(pack: LanguagePack, node: SyntaxNode): Set<string> {
   return names;
 }
 
+interface PackSets {
+  identifiers: Set<string>;
+  strings: Set<string>;
+  numbers: Set<string>;
+  comments: Set<string>;
+  punctuation: Set<string>;
+  paramKinds: Set<string>;
+  specKinds: Set<string>;
+  bindingFields: Map<string, string[]>;
+}
+const packSetsCache = new WeakMap<LanguagePack, PackSets>();
+function setsOf(pack: LanguagePack): PackSets {
+  let s = packSetsCache.get(pack);
+  if (s) return s;
+  const t = pack.tokens;
+  const bindingFields = new Map<string, string[]>();
+  for (const b of t.locals.bindings) {
+    const list = bindingFields.get(b.kind) ?? [];
+    list.push(b.field);
+    bindingFields.set(b.kind, list);
+  }
+  s = {
+    identifiers: new Set(t.identifiers),
+    strings: new Set(t.strings),
+    numbers: new Set(t.numbers),
+    comments: new Set(t.comments),
+    punctuation: new Set(t.punctuation),
+    paramKinds: new Set(t.locals.parameters.kinds),
+    specKinds: new Set(t.locals.specs.kinds),
+    bindingFields,
+  };
+  packSetsCache.set(pack, s);
+  return s;
+}
+
 function analyze(pack: LanguagePack, node: SyntaxNode): TokenStreams {
   const t = pack.tokens;
+  const sets = setsOf(pack);
+  const blank = t.locals.blank;
+  const localKind = t.local;
+  const paramField = t.locals.parameters.field;
+  const specField = t.locals.specs.field;
   const exact: string[] = [];
   const shape: string[] = [];
   const selfRefs: number[] = [];
-  const locals = declaredLocals(pack, node);
-  const numbered = new Map<string, number>();
+  const locals = new Set<string>();
+  const idEntries: { idx: number; kind: string; text: string }[] = [];
   const own = ownName(pack, node);
-  const walk = (n: SyntaxNode): void => {
+  const selfRange = node.range();
+  const selfStart = selfRange.start.index;
+  const selfEnd = selfRange.end.index;
+
+  const addLocal = (n: SyntaxNode | null): void => {
+    if (!n) return;
+    if (n.kind() === localKind) {
+      const txt = n.text();
+      if (txt !== blank) locals.add(txt);
+    } else for (const c of n.namedChildren()) addLocal(c);
+  };
+
+  // Single AST walk: collect declared local names and emit tokens together, avoiding multiple findAll traversals.
+  const walk = (n: SyntaxNode, isRoot: boolean): void => {
     const kind = n.kind();
-    if (t.comments.includes(kind)) return;
+    if (sets.comments.has(kind)) return;
     if (!n.isNamed()) {
-      if (!t.punctuation.includes(kind)) exact.push(kind);
+      if (!sets.punctuation.has(kind)) exact.push(kind);
       return;
     }
-    if (t.identifiers.includes(kind)) {
-      const text = n.text();
-      if (kind === t.local && locals.has(text)) {
-        let k = numbered.get(text);
-        if (k === undefined) {
-          k = numbered.size + 1;
-          numbered.set(text, k);
+    if (sets.paramKinds.has(kind)) {
+      for (const c of n.fieldChildren(paramField)) addLocal(c);
+    }
+    const bFields = sets.bindingFields.get(kind);
+    if (bFields !== undefined) {
+      for (const f of bFields) {
+        if (f !== "") addLocal(n.field(f));
+        else {
+          for (const c of n.namedChildren()) {
+            if (c.kind() === localKind) {
+              const txt = c.text();
+              if (txt !== blank) locals.add(txt);
+            }
+          }
         }
-        exact.push(`$${k}`);
-      } else {
-        if (own !== "" && text === own) selfRefs.push(exact.length);
-        exact.push(`I:${text}`);
       }
+    }
+    if (sets.specKinds.has(kind)) {
+      let skip = false;
+      if (isRoot) skip = true;
+      else {
+        const r = n.range();
+        skip = r.start.index === selfStart && r.end.index === selfEnd;
+      }
+      if (!skip) for (const c of n.fieldChildren(specField)) addLocal(c);
+    }
+    if (sets.identifiers.has(kind)) {
+      idEntries.push({ idx: exact.length, kind, text: n.text() });
+      exact.push("");
       shape.push("ID");
       return;
     }
-    if (t.strings.includes(kind)) {
+    if (sets.strings.has(kind)) {
       exact.push(`S:${n.text()}`);
       shape.push("STR");
       return;
     }
-    if (t.numbers.includes(kind)) {
+    if (sets.numbers.has(kind)) {
       exact.push(`N:${n.text()}`);
       shape.push("NUM");
       return;
     }
     exact.push(kind);
     shape.push(kind);
-    for (const c of n.children()) walk(c);
+    for (const c of n.children()) walk(c, false);
   };
-  walk(node);
+  walk(node, true);
+
+  const numbered = new Map<string, number>();
+  for (const e of idEntries) {
+    if (e.kind === localKind && locals.has(e.text)) {
+      let k = numbered.get(e.text);
+      if (k === undefined) {
+        k = numbered.size + 1;
+        numbered.set(e.text, k);
+      }
+      exact[e.idx] = `$${k}`;
+    } else {
+      if (own !== "" && e.text === own) selfRefs.push(e.idx);
+      exact[e.idx] = `I:${e.text}`;
+    }
+  }
   return { exact, shape, selfRefs };
 }
 

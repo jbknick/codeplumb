@@ -103,22 +103,47 @@ export async function initRepo(
     repo: paths.repo,
     createWaitMs: LONG_CREATE_WAIT_MS,
   }).close();
-  const r = await indexRepo(paths, { layer: "main", ...(opts.precise === false ? { precise: false } : {}) });
+  const prof = env.CODEPLUMB_PROFILE === "1";
+  const pTimes: [string, number][] = [];
+  const mark = <T>(name: string, t0: number, val: T): T => {
+    if (prof) pTimes.push([name, Math.round(performance.now() - t0)]);
+    return val;
+  };
+  let t0 = prof ? performance.now() : 0;
+  const r = mark(
+    "indexRepo",
+    t0,
+    await indexRepo(paths, { layer: "main", ...(opts.precise === false ? { precise: false } : {}) }),
+  );
   for (const line of recipeLines(r)) process.stderr.write(`${line}\n`);
+  t0 = prof ? performance.now() : 0;
   await heal(paths);
+  mark("heal", t0, undefined);
+  t0 = prof ? performance.now() : 0;
   await syncTeamDescriptionsBeforeBacklog(paths, env);
+  mark("syncTeamDesc", t0, undefined);
   const store = openStore(paths.dbPath, {
     overlayPath: paths.overlayPath,
     repo: paths.repo,
     createWaitMs: LONG_CREATE_WAIT_MS,
   });
   try {
+    t0 = prof ? performance.now() : 0;
     reattachOverlay(store);
+    mark("reattachOverlay", t0, undefined);
+    t0 = prof ? performance.now() : 0;
     syncBacklog(store, { root: paths.root });
+    mark("syncBacklog", t0, undefined);
+    t0 = prof ? performance.now() : 0;
     writeCatalog(store, paths);
+    mark("writeCatalog", t0, undefined);
+    t0 = prof ? performance.now() : 0;
     await rebuildSimilarEdges(store);
+    mark("rebuildSimilarEdges", t0, undefined);
     try {
+      t0 = prof ? performance.now() : 0;
       const imported = importRules(paths.root, { from: "auto" });
+      mark("importRules", t0, undefined);
       if (imported.files.length > 0 || imported.warnings.length > 0) {
         for (const line of importLines(imported)) process.stdout.write(`${line}\n`);
       }
@@ -129,7 +154,9 @@ export async function initRepo(
     }
     let rules: ReturnType<typeof inferAndWriteRules> = { inferred: 0, high: 0, written: false };
     try {
+      t0 = prof ? performance.now() : 0;
       rules = inferAndWriteRules(store, paths.root);
+      mark("inferAndWriteRules", t0, undefined);
     } catch (e) {
       process.stderr.write(
         `Rule inference skipped: ${e instanceof Error ? e.message.split("\n")[0] : String(e)}\n`,
@@ -154,8 +181,20 @@ export async function initRepo(
     const totals = { ...r, ...indexCounts(store) };
     for (const line of summaryLines(totals, paths.dataDir)) process.stdout.write(`${line}\n`);
     // Templates first: the request sites a kept rule covers are not queued for an author.
+    t0 = prof ? performance.now() : 0;
     const proposal = await proposeFromTemplates(store, paths);
+    mark("proposeFromTemplates", t0, undefined);
+    t0 = prof ? performance.now() : 0;
     const detected = detectAndSync(store, paths);
+    mark("detectAndSync", t0, undefined);
+    if (prof) {
+      const total = pTimes.reduce((s, [, v]) => s + v, 0);
+      const line = [...pTimes]
+        .sort((a, b) => b[1] - a[1])
+        .map(([k, v]) => `${k}=${v}ms`)
+        .join(" ");
+      process.stderr.write(`profile[initRepo]: total=${total}ms ${line}\n`);
+    }
     for (const line of detectionLines(detected)) process.stdout.write(`${line}\n`);
     for (const line of templateLines(proposal)) process.stdout.write(`${line}\n`);
     if (opts.estimate) {
