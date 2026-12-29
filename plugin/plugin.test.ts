@@ -38,6 +38,7 @@ const MARKDOWN = [
   "agents/origin-explainer.md",
   "agents/rule-reviewer.md",
   "skills/plan/SKILL.md",
+  "skills/connect-repo/SKILL.md",
   "agents/estimator.md",
 ];
 
