@@ -119,26 +119,13 @@
             "uses": [
               "calls"
             ],
-            "crosses": []
+            "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 1
           }
         ],
         "directTotal": 1,
         "potential": [
-          {
-            "id": "sym:repo:packages/core/src/hub.ts#hub",
-            "name": "hub",
-            "kind": "function",
-            "path": "packages/core/src/hub.ts",
-            "line": 3,
-            "workspace": "@deep/core",
-            "hop": 3,
-            "uses": [
-              "calls"
-            ],
-            "crosses": [],
-            "via": "sym:repo:packages/core/src/step1.ts#step1",
-            "next": "sym:repo:packages/core/src/step2.ts#step2"
-          },
           {
             "id": "sym:repo:packages/core/src/step2.ts#step2",
             "name": "step2",
@@ -151,8 +138,27 @@
               "calls"
             ],
             "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 2,
             "via": "sym:repo:packages/core/src/step1.ts#step1",
             "next": "sym:repo:packages/core/src/step1.ts#step1"
+          },
+          {
+            "id": "sym:repo:packages/core/src/hub.ts#hub",
+            "name": "hub",
+            "kind": "function",
+            "path": "packages/core/src/hub.ts",
+            "line": 3,
+            "workspace": "@deep/core",
+            "hop": 3,
+            "uses": [
+              "calls"
+            ],
+            "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 610,
+            "via": "sym:repo:packages/core/src/step1.ts#step1",
+            "next": "sym:repo:packages/core/src/step2.ts#step2"
           },
           {
             "id": "sym:repo:packages/core/src/step3.ts#step3",
@@ -166,6 +172,8 @@
               "calls"
             ],
             "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 2,
             "via": "sym:repo:packages/core/src/step1.ts#step1",
             "next": "sym:repo:packages/core/src/step2.ts#step2"
           }
@@ -4100,26 +4108,13 @@
             "uses": [
               "imports"
             ],
-            "crosses": []
+            "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 1
           }
         ],
         "directTotal": 1,
         "potential": [
-          {
-            "id": "file:repo:packages/core/src/hub.ts",
-            "name": "hub.ts",
-            "kind": "file",
-            "path": "packages/core/src/hub.ts",
-            "line": null,
-            "workspace": "@deep/core",
-            "hop": 3,
-            "uses": [
-              "imports"
-            ],
-            "crosses": [],
-            "via": "file:repo:packages/core/src/step1.ts",
-            "next": "file:repo:packages/core/src/step2.ts"
-          },
           {
             "id": "file:repo:packages/core/src/step2.ts",
             "name": "step2.ts",
@@ -4132,8 +4127,27 @@
               "imports"
             ],
             "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 2,
             "via": "file:repo:packages/core/src/step1.ts",
             "next": "file:repo:packages/core/src/step1.ts"
+          },
+          {
+            "id": "file:repo:packages/core/src/hub.ts",
+            "name": "hub.ts",
+            "kind": "file",
+            "path": "packages/core/src/hub.ts",
+            "line": null,
+            "workspace": "@deep/core",
+            "hop": 3,
+            "uses": [
+              "imports"
+            ],
+            "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 2,
+            "via": "file:repo:packages/core/src/step1.ts",
+            "next": "file:repo:packages/core/src/step2.ts"
           },
           {
             "id": "file:repo:packages/core/src/step3.ts",
@@ -4147,6 +4161,8 @@
               "imports"
             ],
             "crosses": [],
+            "pathConfidence": "high",
+            "fanIn": 2,
             "via": "file:repo:packages/core/src/step1.ts",
             "next": "file:repo:packages/core/src/step2.ts"
           }

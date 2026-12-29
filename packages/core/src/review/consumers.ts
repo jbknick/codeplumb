@@ -80,9 +80,9 @@ export interface Consumer {
   via?: string;
   /** Potential and reachable only: the node it uses, one step nearer the change. */
   next?: string;
-  /** Reachable only: `high` when some path of hop-many edges to the change has only `high` edges, else `low`. */
+  /** `high` when some shortest path of hop-many edges to the change has only `high` edges, else `low`. */
   pathConfidence?: "high" | "low";
-  /** Reachable only: the number of distinct nodes that use this one. */
+  /** The number of distinct nodes that use this one. */
   fanIn?: number;
 }
 
@@ -103,7 +103,7 @@ export interface HubEntry {
   consumersTotal: number;
   /** Those consumers per workspace, sorted by workspace, none last. */
   byWorkspace: { workspace: string | null; count: number }[];
-  /** Those consumers in `compareReachable` order, at most `MAX_CONSUMERS`. Potential ones carry no `pathConfidence` or `fanIn`. */
+  /** Those consumers in `compareReachable` order, at most `MAX_CONSUMERS`. */
   members: Consumer[];
 }
 
@@ -111,12 +111,13 @@ export interface ChangeConsumers {
   /** The change's id (a symbol change) or `file:<path>` (a changed file). */
   id: string;
   target: "symbol" | "file";
-  /** Directly affected: hop-1 consumers, sorted by workspace, path, name, id; at most MAX_CONSUMERS. Never collapsed into hubs. */
+  /** Directly affected: hop-1 consumers, ranked by `compareReachable`; at most MAX_CONSUMERS. Never collapsed into hubs. */
   direct: Consumer[];
   directTotal: number;
   /**
-   * Potentially affected: hops 2 to 3 out from the direct ones, same order and cap, without the consumers that
-   * `hubs` stands for. `potentialTotal` counts every distinct consumer of those hops, collapsed ones included.
+   * Potentially affected: hops 2 to 3 out from the direct ones, ranked by `compareReachable` and capped at
+   * MAX_CONSUMERS, without the consumers that `hubs` stands for. `potentialTotal` counts every distinct consumer of
+   * those hops, collapsed ones included.
    */
   potential: Consumer[];
   potentialTotal: number;
@@ -343,29 +344,45 @@ const kindsOf = (m: Map<string, DirectUse>): Map<string, Set<UseKind>> =>
  */
 function potentialFrom(
   g: ConsumerGraph,
-  direct: string[],
+  detail: Map<string, DirectUse>,
   exclude: Set<string>,
   maxHops: number,
-): { id: string; hop: number; next: string; via: string; uses: Set<UseKind> }[] {
+): { id: string; hop: number; next: string; via: string; uses: Set<UseKind>; high: boolean }[] {
+  const direct = [...detail.keys()].sort(cmp);
   const via = new Map<string, string>(direct.map((d) => [d, d]));
+  const highAt = new Map<string, boolean>(direct.map((d) => [d, detail.get(d)?.high ?? false]));
   const seen = new Set<string>([...exclude, ...direct]);
-  const out: { id: string; hop: number; next: string; via: string; uses: Set<UseKind> }[] = [];
+  const out: { id: string; hop: number; next: string; via: string; uses: Set<UseKind>; high: boolean }[] = [];
   const byId = new Map<string, (typeof out)[number]>();
-  let frontier = [...direct].sort(cmp);
+  let frontier = [...direct];
   for (let hop = 2; hop <= maxHops && frontier.length > 0; hop++) {
     const found: string[] = [];
     for (const node of frontier) {
+      const nodeHigh = highAt.get(node) ?? false;
       for (const n of g.incoming(node)) {
+        const edgeHigh = nodeHigh && n.confidence === "high";
         const prior = byId.get(n.src);
-        if (prior && prior.hop === hop && prior.next === node) {
-          prior.uses.add(n.kind);
+        if (prior && prior.hop === hop) {
+          if (prior.next === node) prior.uses.add(n.kind);
+          if (edgeHigh) {
+            prior.high = true;
+            highAt.set(n.src, true);
+          }
           continue;
         }
         if (seen.has(n.src)) continue;
         if (seen.size >= MAX_CONSUMER_WALK + exclude.size + direct.length) return out;
         seen.add(n.src);
-        const entry = { id: n.src, hop, next: node, via: via.get(node) ?? node, uses: new Set([n.kind]) };
+        const entry = {
+          id: n.src,
+          hop,
+          next: node,
+          via: via.get(node) ?? node,
+          uses: new Set([n.kind]),
+          high: edgeHigh,
+        };
         via.set(n.src, entry.via);
+        highAt.set(n.src, edgeHigh);
         byId.set(n.src, entry);
         out.push(entry);
         found.push(n.src);
@@ -417,7 +434,7 @@ function collapseHubs(g: ConsumerGraph, consumers: Consumer[]): { kept: Consumer
 function tierOf(
   g: ConsumerGraph,
   changedPath: string,
-  rows: { id: string; hop: number; uses: Set<UseKind>; via?: string; next?: string }[],
+  rows: { id: string; hop: number; uses: Set<UseKind>; high: boolean; via?: string; next?: string }[],
 ): { list: Consumer[]; total: number; hubs: HubEntry[] } {
   const all = rows
     .map((r): Consumer => {
@@ -427,16 +444,18 @@ function tierOf(
         hop: r.hop,
         uses: [...r.uses].sort(cmp),
         crosses: g.crossings(changedPath, info.path),
+        pathConfidence: r.high ? "high" : "low",
+        fanIn: g.fanIn(r.id),
         ...(r.via !== undefined ? { via: r.via } : {}),
         ...(r.next !== undefined ? { next: r.next } : {}),
       };
     })
-    .sort(compareConsumers);
+    .sort(compareReachable);
   const { kept, hubs } = collapseHubs(g, all);
   return { list: kept.slice(0, MAX_CONSUMERS), total: all.length, hubs };
 }
 
-/** Rank inside the reachable tier: hop, `high` path confidence first, fan-in (`FAN_IN_ORDER`), then `compareConsumers`. */
+/** Rank inside each tier: hop, `high` path confidence first, fan-in (`FAN_IN_ORDER`), then `compareConsumers`. */
 export function compareReachable(a: Consumer, b: Consumer): number {
   if (a.hop !== b.hop) return a.hop - b.hop;
   if (a.pathConfidence !== b.pathConfidence) return a.pathConfidence === "high" ? -1 : 1;
@@ -496,9 +515,14 @@ function build(
   const d = tierOf(
     g,
     changedPath,
-    directIds.map((x) => ({ id: x, hop: 1, uses: direct.get(x) ?? new Set() })),
+    directIds.map((x) => ({
+      id: x,
+      hop: 1,
+      uses: direct.get(x) ?? new Set(),
+      high: detail.get(x)?.high ?? false,
+    })),
   );
-  const p = tierOf(g, changedPath, potentialFrom(g, directIds, new Set(own), maxHops));
+  const p = tierOf(g, changedPath, potentialFrom(g, detail, new Set(own), maxHops));
   // Past hop 3 the walk goes on to the node cap, whether or not the potential tier hit its own 500-node stop.
   const r =
     reachableCap !== null
