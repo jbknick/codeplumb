@@ -29,6 +29,7 @@ import { rulesLintTool } from "./rulesLint.js";
 import { searchTool } from "./search.js";
 import { statsTool } from "./stats.js";
 import { submitTool } from "./submit.js";
+import { testsTool } from "./tests.js";
 import { traceTool } from "./trace.js";
 
 /**
@@ -68,4 +69,5 @@ export const TOOLS: Tool[] = [
   statsTool,
   healthTool,
   rulesLintTool,
+  testsTool,
 ];

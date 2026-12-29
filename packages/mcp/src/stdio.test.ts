@@ -123,6 +123,7 @@ describe("node mcp.js over stdio", () => {
         "codeplumb_search",
         "codeplumb_stats",
         "codeplumb_submit_descriptions",
+        "codeplumb_tests",
         "codeplumb_trace",
       ]);
 

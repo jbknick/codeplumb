@@ -117,6 +117,7 @@ describe("overview containment (#35)", () => {
       ["codeplumb_stats", {}],
       ["codeplumb_health", {}],
       ["codeplumb_rules_lint", {}],
+      ["codeplumb_tests", {}],
       ...files.map((f): [string, Record<string, unknown>] => ["codeplumb_changes", { target: f }]),
       ...nodeIds.map((id): [string, Record<string, unknown>] => ["codeplumb_get_overview", { node_id: id }]),
     ];
