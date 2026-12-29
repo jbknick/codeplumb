@@ -2,6 +2,17 @@
 
 One section per release, newest first. Written by `pnpm release`.
 
+## 0.24.1 - 2026-12-29
+
+- perf(indexer): profile init phases and cut cold index CPU time (#733)
+- fix(review): rank direct and potential consumers with pathConfidence and fanIn (#731)
+- Batch git blob reads and preload ConsumerGraph metadata to speed up review --json (#43) (#730)
+- Make targeted working-layer indexing O(edit) to fix hook latency (#40) (#729)
+- Fix P0 accuracy bugs and unbounded trace hang (#725)
+- fix(team): reuse existing SCIP indexes when building upload snapshots (#732)
+- Follow symlinks in plugin/bin/codeplumb launcher (#649) (#724)
+- Marketplace and claude-directory to v0.24.0 (#728)
+
 ## 0.24.0 - 2026-12-29
 
 New: anonymous usage analytics, on unless you opt out. `init` asks, and an existing install shows one notice; nothing is sent before that. Turn them off with `codeplumb telemetry off`, `CODEPLUMB_TELEMETRY=off` or `DO_NOT_TRACK=1`. No index rebuild. Protocol stays at 10.
