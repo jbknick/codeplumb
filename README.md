@@ -568,13 +568,13 @@ Measured is the edge metric (decision D1): edge recall and precision of the SCIP
 
 CodePlumb sends anonymous usage analytics to PostHog (US cloud) so its maintainer can see which tools are used and which fail. They are on unless you opt out, and nothing is sent before you have been told: `init` asks, and an existing install shows one notice at the start of a session.
 
-| Sent | Never sent |
-| --- | --- |
-| A random install ID made on your machine | Your name, email, GitHub login or machine name |
-| The name of each CodePlumb tool or command that ran, and how often | Tool arguments, results, prompts or search text |
-| How often a tool failed, with a fixed code such as `invalid_input` | Error messages or stack traces |
-| Plugin version, OS, CPU type and coding agent | Code, file paths, symbol names, repository or branch names |
-| Your CodePlumb Teams organization's short name, only if you are signed in to codeplumb.dev | The name of an organization on any other team server |
+| Sent                                                                                       | Never sent                                                 |
+| ------------------------------------------------------------------------------------------ | ---------------------------------------------------------- |
+| A random install ID made on your machine                                                   | Your name, email, GitHub login or machine name             |
+| The name of each CodePlumb tool or command that ran, and how often                         | Tool arguments, results, prompts or search text            |
+| How often a tool failed, with a fixed code such as `invalid_input`                         | Error messages or stack traces                             |
+| Plugin version, OS, CPU type and coding agent                                              | Code, file paths, symbol names, repository or branch names |
+| Your CodePlumb Teams organization's short name, only if you are signed in to codeplumb.dev | The name of an organization on any other team server       |
 
 PostHog sees the IP address of the request, as any server does; the project is set to discard it. No events are sent from CI or from hooks.
 
