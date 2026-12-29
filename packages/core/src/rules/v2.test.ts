@@ -105,6 +105,18 @@ describe("rules.json version 2", () => {
   });
 });
 
+describe("checks.lint", () => {
+  it("is off or warn in version 2 only, and written only when off", () => {
+    expect(rulesProblem({ version: 1, checks: { lint: "off" } })).toBeDefined();
+    expect(rulesProblem({ version: 2, checks: { lint: "block" } })).toContain("it never blocks");
+    writeRules(root, { ...emptyRules(), checks: { ...emptyRules().checks, lint: "off" } });
+    expect(loadRules(root).rules).toMatchObject({ version: 2, checks: { lint: "off" } });
+    put({ version: 2, checks: { lint: "warn" } });
+    writeRules(root, loadRules(root).rules);
+    expect(fs.readFileSync(rulesPath(root), "utf8")).not.toContain("lint");
+  });
+});
+
 function loadGroups(): Rules["groups"] {
   put({ version: 1, groups: [group] });
   return loadRules(root).rules.groups;

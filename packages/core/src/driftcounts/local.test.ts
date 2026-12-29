@@ -32,6 +32,15 @@ const rules = (...groups: { id: string; glob: string }[]): Rules => ({
 });
 
 describe("buildLocalCounts", () => {
+  it("leaves lint findings out of the payload, byte for byte", () => {
+    const entries = [e("caught", "boundary", "a.ts"), e("fixed", "boundary", "a.ts")];
+    const lint = [e("caught", "lint", "a.ts"), e("fixed", "lint", "a.ts"), e("stale", "lint", "b.ts")];
+    const g = rules({ id: "app", glob: "**" });
+    expect(serializeDriftCounts(counts([...entries, ...lint], g))).toBe(
+      serializeDriftCounts(counts(entries, g)),
+    );
+  });
+
   it("maps check names", () => {
     const p = counts([
       e("caught", "boundary", "a.ts"),

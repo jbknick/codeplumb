@@ -38,7 +38,8 @@ export function buildLocalCounts(input: {
   };
   const counted: DriftInput[] = [];
   for (const e of input.entries) {
-    if (!LOCAL.has(e.event) || monthOf(e.ts) !== input.month) continue;
+    // Lint findings are not sent: the server has no name for them, and `other` would mix them in.
+    if (e.check === "lint" || !LOCAL.has(e.event) || monthOf(e.ts) !== input.month) continue;
     counted.push({ check: driftCheckName(e.check), group: group(e.path), event: e.event, count: 1 });
   }
   return {

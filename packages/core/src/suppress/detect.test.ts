@@ -461,6 +461,12 @@ describe("detectSuppressions: weakened rule files", () => {
     ]);
   });
 
+  it("rules.json: checks.lint turned off is weakening", () => {
+    const off = rules({ version: 2, checks: { lint: "off" } });
+    for (const base of [rules({ version: 2 }), rules({ version: 2, checks: { lint: "warn" } })])
+      expect(whats(base, off, ".codeplumb/rules.json")).toEqual(["rules.json checks.lint off"]);
+  });
+
   it("rules.json: a forbid or judgment rule removed, or checks.forbid off, is weakening", () => {
     const f = { id: "no-x", files: ["**/*.ts"], regex: "x", message: "m" };
     const j = { id: "be-kind", files: ["**/*.ts"], text: "t" };

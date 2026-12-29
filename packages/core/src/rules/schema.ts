@@ -80,6 +80,10 @@ export const RuleChecksSchema = z
     forbid: CheckLevelSchema.default("warn"),
     /** Version 2 only; absent means `off`, so a file without it parses to what it did before. */
     size: SizeModeSchema.optional(),
+    /** Version 2 only: the lint request at Stop; absent means `warn`. */
+    lint: z
+      .enum(["off", "warn"], { error: () => "the lint check is `off` or `warn`; it never blocks" })
+      .optional(),
   })
   .strict();
 
@@ -352,6 +356,7 @@ export function needsV2(rules: Rules): boolean {
     CHECK_NAMES.some((c) => rules.checks[c] === "block") ||
     rules.checks.crossings !== "warn" ||
     rules.checks.size === "warn" ||
+    rules.checks.lint === "off" ||
     rules.size !== undefined ||
     (rules.lint?.length ?? 0) > 0 ||
     rules.groups.some((g) => g.mode !== undefined) ||

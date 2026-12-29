@@ -7,12 +7,16 @@ import fs from "node:fs";
 import path from "node:path";
 import { createInterface } from "node:readline";
 import {
+  type CodePlumbPaths,
   cleanUntrustedText,
   grantLintConsent,
   hasLintConsent,
+  type LintReceiptResult,
   type LintRule,
   lintConsentPath,
+  lintContentHash,
   linterInventory,
+  lintStateHash,
   loadRules,
   plainText,
   planLint,
@@ -20,7 +24,9 @@ import {
   resolvePaths,
   runLint,
   verifyLintRule,
+  writeLintReceipt,
 } from "@codeplumb/core";
+import { logLintRun } from "../hooks/catchLog.js";
 import { writeStdout } from "./shared.js";
 
 /** 0 clean, 1 with findings, 2 when a tool could not run (and for every other error: nothing was checked). */
@@ -186,8 +192,32 @@ async function allow(root: string, prompt: LintPrompt): Promise<number> {
   return LINT_CLEAN;
 }
 
+/**
+ * The receipt of a run of every rule, over the changed files or the named ones, taken before the run so that it holds what was linted. Returns a
+ * function that writes it. A file that no linter checked is `unavailable`, never `clean`: the Stop hook then does not
+ * ask for that content again.
+ */
+function receiptFor(paths: CodePlumbPaths, rules: readonly LintRule[], covered: readonly string[]) {
+  const hash = lintStateHash(paths.root, rules, linterInventory(paths.root, { languages: false }));
+  const contents = covered.map((f) => [f, lintContentHash(paths.root, f)] as const);
+  return (resultOf: (file: string) => LintReceiptResult): void => {
+    const files = Object.fromEntries(
+      contents.flatMap(([f, content]) =>
+        content === undefined ? [] : [[f, { content, result: resultOf(f) }]],
+      ),
+    );
+    if (Object.keys(files).length === 0) return;
+    try {
+      writeLintReceipt(paths.dataDir, { version: 1, repo: paths.repo, hash, files });
+    } catch (err) {
+      note(`the result was not recorded: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  };
+}
+
 async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise<number> {
-  const root = resolvePaths(cwd).root;
+  const paths = resolvePaths(cwd);
+  const root = paths.root;
   if (o.allow === true) {
     const { allow: _allow, ...others } = o;
     if (Object.values(others).some((v) => v !== undefined && v !== false))
@@ -206,21 +236,35 @@ async function lint(o: LintCliOptions, cwd: string, prompt: LintPrompt): Promise
   const picked = o.rule === undefined ? all : [findRule(all, o.rule)];
   const files = o.files === undefined ? changedFiles(root) : namedFiles(root, cwd, o.files);
   const plan = planLint(root, picked, files);
+  // Only a run of every rule speaks to the Stop hook, and only for the files it covered.
+  const receipt = o.rule === undefined && all.length > 0 ? receiptFor(paths, all, plan.covered) : undefined;
   if (plan.jobs.length > 0 && !(await allowed(root, plan.jobs, prompt))) return LINT_NOT_RUN;
   const run = await runLint(root, picked, files);
   if (run.status === "no_consent") return LINT_NOT_RUN;
   const { findings, problems, linted, notLinted } = run;
+  const unchecked = new Set(notLinted);
+  const found = new Set(findings.map((f) => f.path));
+  // A finding stands even when another linter could not check the file.
+  receipt?.((f) => (found.has(f) ? "findings" : unchecked.has(f) ? "unavailable" : "clean"));
+  if (o.rule === undefined)
+    logLintRun(paths.logsDir, findings, linted, paths.workspace.file === null ? undefined : paths.repo);
   if (o.json) writeStdout(`${JSON.stringify({ findings, problems, linted, notLinted }, null, 2)}\n`);
   else {
     const out = findings.map((f) => {
       const cell = f.cell === undefined ? "" : ` (notebook cell ${f.cell})`;
       return `${plainText(f.path)}:${f.line} ${f.id} ${clean(f.message)}${cell}`;
     });
+    // A named file that was not linted counts, whether or not a rule covers it.
+    const checked = new Set(linted);
+    const left =
+      o.files === undefined ? notLinted.length : new Set(files.filter((f) => !checked.has(f))).size;
     // With nothing linted and files left out, "No findings." would read as clean.
-    if (out.length === 0 && problems.length === 0 && (linted.length > 0 || notLinted.length === 0))
-      out.push(all.length === 0 ? "No lint rules in .codeplumb/rules.json." : "No findings.");
-    if (notLinted.length > 0)
-      out.push(`not linted: ${notLinted.length} file${notLinted.length === 1 ? "" : "s"}`);
+    const nothingLeft = o.files === undefined ? linted.length > 0 || left === 0 : left === 0;
+    if (out.length === 0 && problems.length === 0) {
+      if (all.length === 0) out.push("No lint rules in .codeplumb/rules.json.");
+      else if (nothingLeft) out.push("No findings.");
+    }
+    if (left > 0) out.push(`not linted: ${left} file${left === 1 ? "" : "s"}`);
     if (out.length > 0) writeStdout(`${out.join("\n")}\n`);
   }
   for (const p of problems)
