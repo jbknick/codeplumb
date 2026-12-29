@@ -1,6 +1,7 @@
 import { closeSync, constants, existsSync, fstatSync, openSync, readSync, statSync } from "node:fs";
 import {
   buildOriginReport,
+  huntErrorOrigin,
   isShallowClone,
   loadConfig,
   type OriginDeps,
@@ -9,6 +10,7 @@ import {
   originErrorMessage,
   parseRange,
   plainText,
+  renderHuntText,
   renderOriginJson,
   renderOriginText,
   resolveOriginRequest,
@@ -30,6 +32,9 @@ const EXIT_USAGE = 2;
 const PR_RE = /^[1-9]\d{0,8}$/;
 const MAX_SECONDS_LIMIT = 600;
 const DEFAULT_MAX_SECONDS = 120;
+const MAX_TRACE_FILE_BYTES = 256 * 1024;
+const DEFAULT_LOOKBACK = 30;
+const MAX_LOOKBACK = 100;
 
 interface Options {
   pr?: string;
@@ -45,6 +50,41 @@ interface Options {
   upload?: boolean;
   report?: string;
   explanation?: string;
+  error?: string;
+  traceFile?: string;
+  test?: string[];
+  lookback?: string;
+}
+
+function readTraceFile(file: string): { ok: true; text: string } | { ok: false; reason: string } {
+  const shown = plainText(file);
+  const refuse = (why: string) => ({ ok: false as const, reason: `trace file ${shown} ${why}` });
+  let fd: number | undefined;
+  try {
+    if (!statSync(file).isFile()) return refuse("is not a regular file");
+    fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    if (!fstatSync(fd).isFile()) return refuse("is not a regular file");
+    const buf = Buffer.alloc(MAX_TRACE_FILE_BYTES + 1);
+    let total = 0;
+    while (total < buf.length) {
+      const n = readSync(fd, buf, total, buf.length - total, null);
+      if (n === 0) break;
+      total += n;
+    }
+    if (total > MAX_TRACE_FILE_BYTES) return refuse("is larger than 256 KiB");
+    return { ok: true, text: buf.toString("utf8", 0, total) };
+  } catch {
+    return refuse("cannot be read");
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+  }
+}
+
+function parseLookback(raw: string | undefined): number | undefined {
+  if (raw === undefined) return DEFAULT_LOOKBACK;
+  if (!/^\d{1,3}$/.test(raw)) return undefined;
+  const n = Number(raw);
+  return n >= 1 && n <= MAX_LOOKBACK ? n : undefined;
 }
 
 /** A report or explanation file is read only up to this size (a report that can be uploaded is far smaller). */
@@ -148,11 +188,75 @@ export function registerOrigin(program: Command): void {
       "--head-is-checkout",
       "the checkout is a merge of the fix head (CI), so do not require HEAD to be the fix head",
     )
+    .option("--error <text>", "error-driven hunt: runtime error message or stack trace text")
+    .option("--trace-file <file>", "error-driven hunt: read stack trace text from a file (max 256 KiB)")
+    .option(
+      "--test <path>",
+      "error-driven hunt: failing test path (repeatable)",
+      (value: string, prev: string[] = []) => [...prev, value],
+      [],
+    )
+    .option(
+      "--lookback <n>",
+      `error-driven hunt: recent commits to intersect (1 to ${MAX_LOOKBACK})`,
+      String(DEFAULT_LOOKBACK),
+    )
     .action(async (range: string | undefined, opts: Options) => {
       try {
-        const forms = [range !== undefined, opts.pr !== undefined, opts.working === true].filter(
+        const huntMode =
+          opts.error !== undefined || opts.traceFile !== undefined || (opts.test?.length ?? 0) > 0;
+        const fixForms = [range !== undefined, opts.pr !== undefined, opts.working === true].filter(
           Boolean,
         ).length;
+        if (huntMode) {
+          if (
+            fixForms > 0 ||
+            opts.upload === true ||
+            opts.report !== undefined ||
+            opts.explanation !== undefined ||
+            opts.base !== undefined ||
+            opts.head !== undefined ||
+            opts.title !== undefined
+          ) {
+            process.exitCode = usage(
+              "do not mix --error, --trace-file or --test with <base>...<head>, --pr, --working or --upload",
+            );
+            return;
+          }
+          const lookback = parseLookback(opts.lookback);
+          if (lookback === undefined) {
+            process.exitCode = usage(`--lookback must be a whole number from 1 to ${MAX_LOOKBACK}`);
+            return;
+          }
+          const errorParts: string[] = [];
+          if (opts.error !== undefined) errorParts.push(opts.error);
+          if (opts.traceFile !== undefined) {
+            const read = readTraceFile(opts.traceFile);
+            if (!read.ok) {
+              process.stderr.write(`codeplumb: ${read.reason}\n`);
+              process.exitCode = EXIT_ERROR;
+              return;
+            }
+            errorParts.push(read.text);
+          }
+          const cwd = process.cwd();
+          if (!existsSync(resolvePaths(cwd).dbPath))
+            process.stderr.write("codeplumb: indexing the repository...\n");
+          const { paths, store } = await openFresh(cwd);
+          try {
+            const report = huntErrorOrigin(paths, store, {
+              ...(errorParts.length > 0 ? { error: errorParts.join("\n") } : {}),
+              ...(opts.test && opts.test.length > 0 ? { failingTests: opts.test } : {}),
+              lookback,
+            });
+            writeStdout(opts.json === true ? `${JSON.stringify(report, null, 2)}\n` : renderHuntText(report));
+            process.exitCode = EXIT_OK;
+            return;
+          } finally {
+            store.close();
+          }
+        }
+        const forms = fixForms;
         if (forms !== 1) {
           process.exitCode = usage("give exactly one of <base>...<head>, --pr <n> or --working");
           return;
