@@ -25,6 +25,7 @@ describe("doctor --deps checks", () => {
       install: {
         command: ["go", "install", "github.com/scip-code/scip-go/cmd/scip-go@v0.2.10"],
         source: "proxy.golang.org",
+        url: "https://github.com/sourcegraph/scip-go",
         needs: ["go"],
       },
     });
@@ -67,7 +68,11 @@ describe("doctor --deps checks", () => {
     const java = rows.find((r) => r.check === "java");
     expect(java).toMatchObject({ status: "WARN" });
     expect(java?.install).toBeUndefined();
+    expect(java?.fix).toContain("https://sourcegraph.github.io/scip-java/");
     expect(java?.fix).toContain("section 11");
+    for (const lang of ["ts", "python", "csharp", "rust"]) {
+      expect(rows.find((r) => r.check === lang)?.install?.url).toMatch(/^https:\/\//);
+    }
   });
 
   it("finds the languages of an unindexed repo from the files git knows", () => {

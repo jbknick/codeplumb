@@ -98,7 +98,7 @@ describe("recipe probes on fixtures/recipe-probes", () => {
     ]);
     expect(by("db/models.def")).toEqual(["schema-block@1"]);
     expect(rows.find((r) => r.file === "db/models.def")?.end).toBe(9);
-    expect(by("db/notes.def")).toEqual([]);
+    expect(by("db/notes.def")).toEqual(["schema-block@1"]);
     expect(by("db/init.sql")).toEqual(["sql-text@1"]);
     expect(by("go/main.go")).toEqual(["access-call@16", "http-call@11", "http-call@12", "sql-text@18"]);
     // Nothing else produced a site.
@@ -116,6 +116,7 @@ describe("recipe probes on fixtures/recipe-probes", () => {
               "src/queries.ts",
               "src/access.ts",
               "db/models.def",
+              "db/notes.def",
               "db/init.sql",
               "go/main.go",
             ].includes(f),
@@ -758,6 +759,44 @@ describe("coveredSites against the per-site scan it replaced", () => {
 });
 
 describe("probe vocabulary", () => {
+  it("detects schema-decl for table/model calls, decorators, and Go TableName/db tags", async () => {
+    const repo = await makeRepo({
+      "package.json": '{"name":"app"}',
+      "src/schema.ts": [
+        'import { defineTable } from "db-kit";',
+        'export const users = defineTable("users", { id: 1 });',
+        '@Entity("orders")',
+        "export class Order {}",
+        'export const route = createRoute({ path: "/health", handler: () => 1 });',
+      ].join("\n"),
+      "db.go": [
+        "package db",
+        'type Item struct { ID int `db:"id"` }',
+        'func (Item) TableName() string { return "items" }',
+      ].join("\n"),
+    });
+    const tsSites = probeSourceFile({
+      fileId: "f:r:src/schema.ts",
+      path: "src/schema.ts",
+      source: readFileSync(join(repo.dir, "src/schema.ts"), "utf8"),
+      ws: {
+        id: "ws:r:.",
+        dir: ".",
+        name: "app",
+        kind: "app",
+        lang: "typescript",
+        deps: ["db-kit"],
+        frameworks: [],
+        exportsMap: null,
+      },
+      parsed: undefined,
+      resolver: { resolveSpecifier: () => ({ kind: "external", specifier: "db-kit" }) } as never,
+      program: parseProgram("src/schema.ts", readFileSync(join(repo.dir, "src/schema.ts"), "utf8")),
+    });
+    expect(tsSites.filter((s) => s.probe === "schema-decl").map((s) => s.startLine)).toEqual([2, 3]);
+    expect(tsSites.filter((s) => s.probe === "http-call").map((s) => s.startLine)).toEqual([5]);
+  });
+
   it("names no framework, library or vendor from the evaluation stacks", () => {
     const repos = JSON.parse(readFileSync(join(here, "../../../../evals/oss/repos.json"), "utf8")) as {
       repos: { stack?: string[] }[];

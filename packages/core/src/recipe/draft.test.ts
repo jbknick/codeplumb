@@ -105,11 +105,17 @@ describe("submitDraft", () => {
         expect(res.accepted).toEqual([]);
         expect(res.rejected.length).toBe(2);
         for (const r of res.rejected) {
-          expect(Object.keys(r).sort()).toEqual(["fix", "gate", "resubmit", "rule_id"]);
+          expect(["fix", "gate", "resubmit", "rule_id"]).toEqual(
+            Object.keys(r)
+              .filter((k) => k !== "schema_errors")
+              .sort(),
+          );
           expect(r.fix).toBe(GATE_FIX[r.gate]);
           expect(r.resubmit).toBe(attempt < 3);
         }
+        expect(res.rejected[0]?.schema_errors).toBeUndefined();
         expect(res.rejected[1]?.rule_id).toBe("#2");
+        expect(res.rejected[1]?.schema_errors?.some((m) => m.includes("id:"))).toBe(true);
         expect(res.rejected.map((r) => r.gate)).toEqual(["examples", "schema"]);
         expect(JSON.stringify(res)).not.toContain(SECRET);
         expect(res.status).toBe(attempt < 3 ? "claimed" : "failed");
@@ -122,6 +128,30 @@ describe("submitDraft", () => {
       // a failed item can no longer be submitted to
       const late = await submitDraft(store, paths, id, { rules: [good("later")] }, { workerId: "w" });
       expect(late.error).toBe("not_claimed");
+    } finally {
+      store.close();
+    }
+  });
+
+  it("returns actionable field paths and allowed values on schema rejection without echoing secrets", async () => {
+    const { store, paths, addWork, good } = await setup();
+    try {
+      const id = addWork("explore:test");
+      claimRecipeWork(store, { workerId: "w", role: "author" });
+      const badEmit: Json = {
+        ...good("bad-emit"),
+        emit: { kind: `nope_${SECRET}`, extra: SECRET },
+        [`unknown_${SECRET}`]: SECRET,
+      };
+      const res = await submitDraft(store, paths, id, { rules: [badEmit] }, { workerId: "w" });
+      expect(res.accepted).toEqual([]);
+      expect(res.rejected).toHaveLength(1);
+      const rej = res.rejected[0];
+      expect(rej?.gate).toBe("schema");
+      expect(rej?.schema_errors?.length).toBeGreaterThan(0);
+      expect(rej?.schema_errors?.some((e) => e.includes("emit.kind") && e.includes("endpoint"))).toBe(true);
+      expect(rej?.schema_errors?.some((e) => e.includes("unrecognized key"))).toBe(true);
+      expect(JSON.stringify(res)).not.toContain(SECRET);
     } finally {
       store.close();
     }

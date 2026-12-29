@@ -1,8 +1,8 @@
 ---
 name: recipe-reviewer
 description: Background worker that reviews proposed recipe rules against sampled code sites. Started by the codeplumb init and sync skills; do not use for anything else.
-model: sonnet
-effort: medium
+model: haiku
+effort: low
 tools: mcp__plugin_codeplumb_codeplumb__codeplumb_recipe_claim, mcp__plugin_codeplumb_codeplumb__codeplumb_recipe_review, Read, Grep, Glob
 background: true
 maxTurns: 40

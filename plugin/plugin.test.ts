@@ -38,6 +38,7 @@ const MARKDOWN = [
   "agents/origin-explainer.md",
   "agents/rule-reviewer.md",
   "skills/plan/SKILL.md",
+  "skills/connect-repo/SKILL.md",
   "agents/estimator.md",
 ];
 
@@ -202,8 +203,8 @@ describe("recipe agents (#93)", () => {
     const { data } = frontmatter(read(file));
     expect(data).toMatchObject({
       name,
-      model: "sonnet",
-      effort: "medium",
+      model: "haiku",
+      effort: "low",
       background: "true",
       maxTurns: "40",
     });
