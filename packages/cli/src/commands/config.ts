@@ -8,7 +8,7 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 /** Keys below these paths are free-form records, so unknown names are allowed there. */
 const OPEN_RECORDS = new Set(["workspaces.overrides"]);
 /** Optional keys that have no default, so they are absent from the effective config until set. */
-const OPTIONAL_KEYS = new Set(["worker.binary", "precise.scip", "check.base"]);
+const OPTIONAL_KEYS = new Set(["precise.scip", "check.base"]);
 
 function lookup(cfg: unknown, parts: string[]): { found: boolean; value?: unknown } {
   let cur: unknown = cfg;
@@ -54,7 +54,7 @@ export function registerConfig(program: Command): void {
   config
     .command("get")
     .description("Print the effective value of a config key (the whole config when no key is given)")
-    .argument("[key]", "dot.separated key, e.g. precommit.mode")
+    .argument("[key]", "dot.separated key, e.g. duplicates.mode")
     .action((key: string | undefined) => {
       try {
         const paths = resolvePaths(process.cwd());
@@ -75,7 +75,7 @@ export function registerConfig(program: Command): void {
   config
     .command("set")
     .description("Set a project config key to a JSON value (or a plain string)")
-    .argument("<key>", "dot.separated key, e.g. precommit.mode")
+    .argument("<key>", "dot.separated key, e.g. duplicates.mode")
     .argument("<value>", "JSON, or a bare string")
     .action((key: string, raw: string) => {
       try {

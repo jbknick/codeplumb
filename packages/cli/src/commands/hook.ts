@@ -42,11 +42,6 @@ export function registerHook(program: Command): void {
         ? (opts.host as HookHost)
         : undefined;
       let exitCode = 0;
-      // Worker guard first: no CodePlumb code runs for a describer's own commits.
-      if (process.env.CODEPLUMB_WORKER === "1") {
-        if (host === "antigravity") process.stdout.write("{}\n");
-        return;
-      }
       try {
         const needsStdin =
           name === "post-tool-use" || name === "stop" || (name === "session-start" && host === "antigravity");

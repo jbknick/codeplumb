@@ -2,7 +2,6 @@ import fs from "node:fs";
 import {
   type CodePlumbPaths,
   heal,
-  loadConfig,
   openStore,
   pathOfSymId,
   resolvePaths,
@@ -21,7 +20,7 @@ import {
 } from "./postToolUse.js";
 import { type HookResult, PASS } from "./result.js";
 import { INIT_REMINDER, sessionStart } from "./sessionStart.js";
-import { describeStaged, git, preCommit } from "./staged.js";
+import { git, preCommit } from "./staged.js";
 
 export { logHook, preCommit };
 
@@ -105,7 +104,6 @@ export async function runHook(
   const stopInput = name === "stop" ? (pre?.stop ?? parseStopInput(stdin, host)) : undefined;
   const effectiveHost: HookHost =
     host ?? sessionInput?.host ?? toolInput?.host ?? stopInput?.host ?? "claude";
-  if (env.CODEPLUMB_WORKER === "1") return PASS;
   const startedAt = Date.now();
   let paths: CodePlumbPaths;
   if ((name === "post-tool-use" && !toolInput) || (name === "stop" && !stopInput)) {
@@ -159,13 +157,7 @@ export async function runHook(
         const printFindings = (lines: string[]): void => {
           for (const l of lines) errOut(`${l}\n`);
         };
-        // `off` (the default) only enqueues; `timeboxed` and `strict` also run the headless describer.
-        if (loadConfig(paths).precommit.mode === "off") {
-          await preCommit(paths, printFindings);
-          return PASS;
-        }
-        const r = await describeStaged(paths, { env, startedAt, onFindings: printFindings });
-        if (r && r.undescribed > 0) errOut(`codeplumb: described ${r.described}, queued ${r.queued}\n`);
+        await preCommit(paths, printFindings);
         return PASS;
       }
       case "session-start":

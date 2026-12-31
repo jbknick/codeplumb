@@ -99,7 +99,7 @@ function isSymlink(p: string): boolean {
 /** CodePlumb call line: stdin is cut off so a following hook still sees git's stdin (pre-push, post-rewrite). */
 function callLine(name: string, dataBase?: string): string {
   const env = dataBase === undefined ? "" : `CLAUDE_PLUGIN_DATA=${q(dataBase)} `;
-  return `[ "$CODEPLUMB_WORKER" = 1 ] || ${env}"$HOME/.codeplumb/bin/codeplumb" hook ${name} "$@" </dev/null || true`;
+  return `${env}"$HOME/.codeplumb/bin/codeplumb" hook ${name} "$@" </dev/null || true`;
 }
 
 /**

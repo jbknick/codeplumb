@@ -11,6 +11,8 @@ export interface ToolContext {
   env: NodeJS.ProcessEnv;
   /** The version of the server (the plugin), when the host gave one. */
   version?: string;
+  /** The MCP client name reported by the calling harness (used for harness model routing). */
+  clientName?: string;
   /** The embedding model if it is already cached on disk, else `undefined`. Never downloads. */
   getEmbedder(): Promise<Embedder | undefined>;
 }

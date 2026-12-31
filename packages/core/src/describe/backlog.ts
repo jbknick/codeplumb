@@ -45,8 +45,6 @@ export const BATCHES_PER_ROUND = 4;
  * reports instead of being cut off; the skill starts a fresh describer with the same worker id while work is left.
  */
 export const DESCRIBER_RUN_CLAIMS = 15;
-/** Measured in M0: sequential headless worker time per function. */
-export const SECONDS_PER_FUNCTION_SEQUENTIAL = 0.96;
 
 const ENTRY_FILE = /(^|\/)(routes?|pages?|app|api)\/|(^|\/)(index|main|server|entry|router)\.[cm]?[jt]sx?$/;
 

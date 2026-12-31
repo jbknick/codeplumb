@@ -19,11 +19,6 @@ export const entry = {
   "landing-order": "action/src/landing-order-main.ts",
 };
 
-/** The headless worker reads its system prompt from <bundle dir>/prompts/ (same relative path as in the source tree). */
-export function copyPrompts(outDir: string, root = "."): void {
-  cpSync(`${root}/packages/core/src/describe/prompts`, `${outDir}/prompts`, { recursive: true });
-}
-
 /**
  * The manifests of the native dependency sets (spec section 1, "Releases"): scripts/release-deps/<set>/ is copied to
  * plugin/deps/<set>/ (package.json and package-lock.json), which an installed plugin installs from on first use. They sit
@@ -69,7 +64,6 @@ export default defineConfig({
   platform: "node",
   clean: true,
   onSuccess: async () => {
-    copyPrompts("plugin/dist");
     copyDepsManifests("plugin");
   },
   external,

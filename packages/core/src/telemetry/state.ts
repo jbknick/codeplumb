@@ -29,7 +29,6 @@ export interface TelemetryState {
 export type TelemetryReason =
   | "on"
   | "no_key"
-  | "worker"
   | "env"
   | "do_not_track"
   | "ci"
@@ -115,7 +114,6 @@ export function telemetryStatus(
   if (truthy(env.DO_NOT_TRACK)) return off("do_not_track");
   if (OFF.has(word(env.CODEPLUMB_TELEMETRY))) return off("env");
   if (truthy(env.CI)) return off("ci");
-  if (env.CODEPLUMB_WORKER === "1") return off("worker");
   const state = readTelemetryState(env);
   if (state === undefined) return off("unreadable");
   if (state.enabled === false) return off("opted_out");

@@ -1,4 +1,4 @@
-import { getOverview, OVERVIEW_MAX_CHARS, saveOverview } from "@codeplumb/core";
+import { getOverview, modelForHost, OVERVIEW_MAX_CHARS, saveOverview } from "@codeplumb/core";
 import { z } from "zod";
 import { defineTool } from "../tool.js";
 
@@ -53,8 +53,9 @@ export const saveOverviewTool = defineTool({
       .max(5000)
       .describe(`The overview, plain ASCII prose, at most ${OVERVIEW_MAX_CHARS} characters`),
   },
-  run({ node_id, text }, { store, paths }) {
-    const r = saveOverview(store, paths, node_id, text);
+  run({ node_id, text }, { store, clientName }) {
+    const model = modelForHost(clientName, "standard") ?? "calling_model";
+    const r = saveOverview(store, node_id, text, { model });
     if (r.status === "not_found") return NOT_FOUND;
     if (r.status === "rejected") return { saved: false, reason: r.reason, detail: r.detail };
     return { saved: true, node_id: r.target.nodeId, functions: r.target.functions };

@@ -56,7 +56,6 @@ import {
   proposeFromTemplates,
   readRecipeList,
   resolvePaths,
-  runRecipeWorker,
   type Store,
 } from "../packages/core/src/index.js";
 import { InputError, readJson, readRepos, repoRoot, targetDir } from "./eval-lib.js";
@@ -698,7 +697,39 @@ export interface HandRun {
   trace: TraceLine[];
 }
 
-type Worker = typeof runRecipeWorker;
+export interface RecipeWorkerResult {
+  outcome: "no_worker" | "done";
+  drafted: number;
+  accepted: number;
+  rejected: number;
+  skipped: number;
+  reviewed: number;
+  approved: number;
+  revised: number;
+  rejectedRules: number;
+  failedCalls: number;
+  workers: { author?: string; reviewer?: string };
+}
+
+type Worker = (
+  store: Store,
+  paths: CodePlumbPaths,
+  opts: { config: CodePlumbConfig; role?: "author" | "reviewer"; limit?: number },
+) => Promise<RecipeWorkerResult>;
+
+const noHeadlessWorker: Worker = async () => ({
+  outcome: "no_worker",
+  drafted: 0,
+  accepted: 0,
+  rejected: 0,
+  skipped: 0,
+  reviewed: 0,
+  approved: 0,
+  revised: 0,
+  rejectedRules: 0,
+  failedCalls: 0,
+  workers: {},
+});
 
 const usageMark = (store: Store): number =>
   (store.db.prepare("SELECT COALESCE(MAX(id), 0) AS m FROM usage_log").get() as { m: number }).m;
@@ -732,7 +763,7 @@ export async function runWorkerLoop(
   paths: CodePlumbPaths,
   config: CodePlumbConfig,
   caps: { items: number; tokens: number },
-  worker: Worker = runRecipeWorker,
+  worker: Worker = noHeadlessWorker,
   perItem = false,
 ): Promise<LoopResult> {
   let items = 0;
@@ -817,7 +848,7 @@ export async function runLifecycleOnce(
   try {
     detectAndSync(store, paths);
     await proposeFromTemplates(store, paths);
-    const loop = await runWorkerLoop(store, paths, loadConfig(paths), caps, runRecipeWorker, perItem);
+    const loop = await runWorkerLoop(store, paths, loadConfig(paths), caps, noHeadlessWorker, perItem);
     items = loop.items;
     ended = loop.ended;
     gaps = readRecipeList(store, gapsMetaKey(store.repo()));
