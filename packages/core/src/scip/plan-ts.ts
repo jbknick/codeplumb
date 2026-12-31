@@ -409,25 +409,48 @@ function pack(units: Unit[], limit: number): Unit[][] {
 
 const count = (g: Unit[]): number => g.reduce((n, u) => n + u.files.length, 0);
 
-/** `paths` and `baseUrl` of the package's own tsconfig, made absolute; empty when it does not parse. */
-function ownPaths(pkgAbs: string): { baseUrl?: string; paths?: Record<string, string[]> } {
-  const json = readJsonc(path.join(pkgAbs, "tsconfig.json")) as {
+/** `paths` and `baseUrl` of a tsconfig file and its `extends` chain, made absolute; child overrides parent. */
+function configPaths(
+  cfg: string,
+  stack: string[] = [],
+  budget = { n: 50 },
+): { baseUrl?: string; paths?: Record<string, string[]> } {
+  if (stack.includes(cfg) || budget.n-- <= 0) return {};
+  const json = readJsonc(cfg) as {
+    extends?: unknown;
     compilerOptions?: Record<string, unknown>;
   } | null;
-  const co = json?.compilerOptions;
-  if (!co) return {};
-  const baseUrl = typeof co.baseUrl === "string" ? path.resolve(pkgAbs, co.baseUrl) : undefined;
+  if (!json) return {};
+  let baseUrl: string | undefined;
   let paths: Record<string, string[]> | undefined;
-  if (co.paths && typeof co.paths === "object" && !Array.isArray(co.paths)) {
-    paths = {};
-    for (const [k, v] of Object.entries(co.paths)) {
-      if (!Array.isArray(v)) continue;
-      paths[k] = v
-        .filter((t): t is string => typeof t === "string")
-        .map((t) => posix(path.resolve(baseUrl ?? pkgAbs, t)));
+  for (const parent of parentsOf(cfg, json) ?? []) {
+    const p = configPaths(parent, [...stack, cfg], budget);
+    if (p.baseUrl) baseUrl = p.baseUrl;
+    if (p.paths) paths = { ...paths, ...p.paths };
+  }
+  const dir = path.dirname(cfg);
+  const co = json.compilerOptions;
+  if (co) {
+    if (typeof co.baseUrl === "string") baseUrl = path.resolve(dir, co.baseUrl);
+    if (co.paths && typeof co.paths === "object" && !Array.isArray(co.paths)) {
+      const merged: Record<string, string[]> = { ...paths };
+      for (const [k, v] of Object.entries(co.paths)) {
+        if (!Array.isArray(v)) continue;
+        merged[k] = v
+          .filter((t): t is string => typeof t === "string")
+          .map((t) => posix(path.resolve(baseUrl ?? dir, t)));
+      }
+      paths = merged;
     }
   }
   return { ...(baseUrl ? { baseUrl: posix(baseUrl) } : {}), ...(paths ? { paths } : {}) };
+}
+
+/** `paths` and `baseUrl` of the package's tsconfig (following `extends`), made absolute; empty when it does not parse. */
+function ownPaths(pkgAbs: string): { baseUrl?: string; paths?: Record<string, string[]> } {
+  const cfg = path.join(pkgAbs, "tsconfig.json");
+  if (!isFile(cfg)) return {};
+  return configPaths(cfg);
 }
 
 /**
@@ -519,6 +542,7 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
     });
   });
 
+  const rootOwn = ownPaths(c.root);
   pack(pieces, limit).forEach((group, i) => {
     const id = `g${i + 1}`;
     const include: string[] = [];
@@ -549,6 +573,8 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
         for (const [k, v] of Object.entries(own.paths ?? {})) paths[k] ??= v;
       }
     }
+    baseUrl ??= rootOwn.baseUrl;
+    for (const [k, v] of Object.entries(rootOwn.paths ?? {})) paths[k] ??= v;
     const compilerOptions: Record<string, unknown> = {
       allowJs: true,
       jsx: "preserve",

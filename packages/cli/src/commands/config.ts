@@ -1,4 +1,10 @@
-import { ensureDataDir, loadConfig, resolvePaths, saveProjectConfig } from "@codeplumb/core";
+import {
+  CodePlumbConfigSchema,
+  ensureDataDir,
+  loadConfig,
+  resolvePaths,
+  saveProjectConfig,
+} from "@codeplumb/core";
 import type { Command } from "commander";
 import { EXIT_OK, fail, writeStdout } from "./shared.js";
 
@@ -7,8 +13,33 @@ const isObj = (v: unknown): v is Obj => typeof v === "object" && v !== null && !
 
 /** Keys below these paths are free-form records, so unknown names are allowed there. */
 const OPEN_RECORDS = new Set(["workspaces.overrides"]);
-/** Optional keys that have no default, so they are absent from the effective config until set. */
-const OPTIONAL_KEYS = new Set(["precise.scip", "check.base"]);
+/** Read-only keys synthesized by `loadConfig` from other files; never written to config.json. */
+const READONLY_KEYS = new Set(["ignored"]);
+
+function unwrapSchema(schema: unknown): unknown {
+  let cur = schema as { def?: { type?: string; innerType?: unknown } } | undefined;
+  while (
+    cur?.def &&
+    (cur.def.type === "optional" || cur.def.type === "default" || cur.def.type === "nullable")
+  ) {
+    cur = cur.def.innerType as typeof cur;
+  }
+  return cur;
+}
+
+/** Walks `CodePlumbConfigSchema` so optional blocks (`precise.*`, `team.*`, `check.base`) are accepted without hardcoding. */
+function isKnownConfigKey(parts: string[]): boolean {
+  let cur: unknown = unwrapSchema(CodePlumbConfigSchema);
+  for (let i = 0; i < parts.length; i++) {
+    const seg = parts[i] as string;
+    const prefix = parts.slice(0, i).join(".");
+    if (OPEN_RECORDS.has(prefix)) return true;
+    const obj = cur as { def?: { type?: string; shape?: Record<string, unknown> } } | undefined;
+    if (obj?.def?.type !== "object" || !obj.def.shape || !(seg in obj.def.shape)) return false;
+    cur = unwrapSchema(obj.def.shape[seg]);
+  }
+  return true;
+}
 
 function lookup(cfg: unknown, parts: string[]): { found: boolean; value?: unknown } {
   let cur: unknown = cfg;
@@ -82,15 +113,14 @@ export function registerConfig(program: Command): void {
         const paths = resolvePaths(process.cwd());
         const parts = key.split(".");
         if (parts.some((p) => p === "")) throw new Error(`Invalid config key: ${key}`);
+        if (READONLY_KEYS.has(parts[0] as string)) {
+          throw new Error(
+            `${parts[0]} is read-only; edit .codeplumb/ignore.json or run codeplumb ignores add`,
+          );
+        }
         const leaf = parts[parts.length - 1] as string;
         const parentParts = parts.slice(0, -1);
-        const parent = lookup(loadConfig(paths), parentParts);
-        const known =
-          OPTIONAL_KEYS.has(key) ||
-          (parent.found &&
-            isObj(parent.value) &&
-            (leaf in parent.value || OPEN_RECORDS.has(parentParts.join("."))));
-        if (!known) throw new Error(`Unknown config key: ${key}`);
+        if (!isKnownConfigKey(parts)) throw new Error(`Unknown config key: ${key}`);
 
         const patch: Obj = {};
         let cur = patch;

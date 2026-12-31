@@ -656,9 +656,10 @@ describe("precise mode by default", () => {
       );
     });
 
-    it("leaves a parent that already sets the flag alone", async () => {
-      expect(await seen({ NODE_OPTIONS: "--max-old-space-size=1234" }, 8192)).toBe(
-        "--max-old-space-size=1234",
+    it("leaves a parent heap flag alone when precise.maxHeapMb is unset, and overrides it when set", async () => {
+      expect(await seen({ NODE_OPTIONS: "--max-old-space-size=1234" })).toBe("--max-old-space-size=1234");
+      expect(await seen({ NODE_OPTIONS: "--trace-warnings --max-old-space-size=1234" }, 8192)).toBe(
+        "--trace-warnings --max-old-space-size=8192",
       );
     });
   });

@@ -501,6 +501,15 @@ function analysis(env: Env, model: FileFacts): Analysis {
           for (const as of exported.get(id.text()) ?? []) env.aliases.set(symKey(path, as), key);
       }
     }
+    if (!key && kindOf(top) === "class_declaration") {
+      const id = top.field("name");
+      if (id && (kindOf(id) === "type_identifier" || kindOf(id) === "identifier")) {
+        key = symKey(path, id.text());
+        an.declared.set(id.text(), key);
+        const seen = an.decls.get(id.text()) ?? [];
+        if (!seen.some((d) => rk(d) === rk(top))) an.decls.set(id.text(), [...seen, top]);
+      }
+    }
     if (
       !key &&
       parent &&
@@ -566,7 +575,7 @@ function receiver(
   const site = an.sites.get(rk(n));
   if (site) return { key: site.key, ref: false, bases };
   const k = kindOf(n);
-  if (k === "identifier") {
+  if (k === "identifier" || k === "type_identifier") {
     const name = n.text();
     // A router of another function or block, or one a parameter or a local hides, is not what the name means here.
     const declaredKey = an.declared.has(name) && seesRouter(an, n, name) ? an.declared.get(name) : undefined;
@@ -955,15 +964,19 @@ function handlerInfo(model: FileFacts, n: SgNode): HandlerInfo {
     };
   }
   if (isNode(e) && e.type === "Identifier") {
-    return {
-      handler,
-      handlerSymbol: symbolForName(
-        model.file.parsed,
-        model.file.fileId,
-        e.name as string,
-        model.file.resolver,
-      ),
-    };
+    const name = e.name as string;
+    const direct = symbolForName(model.file.parsed, model.file.fileId, name, model.file.resolver);
+    if (direct) return { handler, handlerSymbol: direct };
+    // Class methods (e.g. NestJS controllers) are indexed as `ClassName.methodName`, so match the method symbol at
+    // this node's line (or uniquely in the file when referenced by bare method name).
+    const syms = model.file.parsed?.symbols ?? [];
+    const line = n.range().start.line + 1;
+    const suffix = `.${name}`;
+    const atLine = syms.find((s) => s.name.endsWith(suffix) && s.startLine <= line && line <= s.endLine);
+    if (atLine) return { handler, handlerSymbol: atLine.id };
+    const matches = syms.filter((s) => s.name.endsWith(suffix));
+    if (matches.length === 1 && matches[0]) return { handler, handlerSymbol: matches[0].id };
+    return { handler, handlerSymbol: null };
   }
   return { handler, handlerSymbol: null };
 }
@@ -1131,7 +1144,11 @@ export function applyRecipe(args: {
         });
         let handlers = captureNodes(m, emit.handler);
         const pathNode = captureNode(m, emit.path);
-        let paths = pathNode ? pathsOfCapture(model, pathNode) : [];
+        let paths: PathExpr[] = pathNode
+          ? pathsOfCapture(model, pathNode)
+          : emit.path === undefined && !emit.pathFromChain
+            ? [[]]
+            : [];
         if (paths.length === 0 && emit.pathFromChain) {
           let prev: PathExpr | undefined;
           for (let n: SgNode | undefined = unparen(recvNode), i = 0; n && i < 64; i++) {

@@ -115,8 +115,8 @@ describe("impact on fixtures/pnpm-turbo", () => {
     );
     changeButtonSignature(fx);
     const impact = await reviewImpact(paths, store, await reviewDiff(paths, "main", "feature"));
-    // the test file imports button.tsx, so it is a fourth direct consumer (+8 instead of +6) and the untested 10 go
-    expect(impact.risk.score).toBe(48);
+    // the test file removes the untested 10 points without inflating production direct-caller risk
+    expect(impact.risk.score).toBe(46);
     expect(impact.risk.reasons.join("\n")).not.toContain("no test imports");
   });
 

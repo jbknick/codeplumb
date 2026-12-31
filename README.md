@@ -91,7 +91,7 @@ In an agent with plugin commands, say or type these. Each skill runs the determi
 
 The MCP server gives your agent tools to check for similar functions, walk blast radius, trace a page to its database tables, search by name or meaning, look up the architecture rules for a path before you write (`codeplumb_rules_for`: its groups, what it may and may not import, and the public entry files), and find where a bug came from (`codeplumb_origin` builds the list of likely causes for a fix; `codeplumb_origin_explain` checks a model's wording for it and stores it next to the index). During `/codeplumb:init` and `/codeplumb:sync` your agent also reads a summary of the folder tree (`codeplumb_ignore_status`) and proposes which committed build, vendored or generated folders to skip (`codeplumb_ignore_submit`); CodePlumb checks them, writes `.codeplumb/ignore.json` for you to review, and refuses a list that would drop over 60% of the files.
 
-The server offers 28 tools:
+The server offers 35 tools:
 
 | Tool                            | What it does                                                                                                 |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------ |
@@ -109,7 +109,8 @@ The server offers 28 tools:
 | `codeplumb_rules_for`           | The architecture rules for a path: groups, what it may import, public entry files, forbid and judgment rules |
 | `codeplumb_rules_audit_status`  | Split the instruction files into rules, with stale references and rule stats                                 |
 | `codeplumb_rules_audit_submit`  | Backtest your sorting of those rules; with `apply`, write the accepted ones to `.codeplumb/rules.json`       |
-| `codeplumb_origin`              | Build the list of likely causes for a fix                                                                    |
+| `codeplumb_rules_lint`          | Run configured repo linters on changed/target files (requires prior human terminal consent)                  |
+| `codeplumb_origin`              | Build the list of likely causes for a fix (or error stack trace / failing tests)                             |
 | `codeplumb_origin_explain`      | Check a model's wording for that list and store it                                                           |
 | `codeplumb_origin_upload`       | Send a fix pull request's stored report to your linked team server, only when you ask                        |
 | `codeplumb_conventions`         | The approved recipe conventions (routers, endpoints, tables) of a path                                       |
@@ -117,15 +118,20 @@ The server offers 28 tools:
 | `codeplumb_ignore_submit`       | Propose globs to skip; checked, then written to `.codeplumb/ignore.json`                                     |
 | `codeplumb_claim_batch`         | Describer agents only: claim functions to describe                                                           |
 | `codeplumb_submit_descriptions` | Describer agents only: submit the descriptions                                                               |
+| `codeplumb_describe_workflow`   | Check description backlog and harness model routing for describer agents                                     |
 | `codeplumb_recipe_status`       | Recipe rules, work queue and drift                                                                           |
 | `codeplumb_recipe_claim`        | Recipe agents only: claim a work item                                                                        |
 | `codeplumb_recipe_submit`       | Recipe author agents only: submit rules for a work item                                                      |
 | `codeplumb_recipe_review`       | Recipe reviewer agents only: submit verdicts                                                                 |
+| `codeplumb_recipe_workflow`     | Check recipe queue and harness model routing for recipe agents                                               |
 | `codeplumb_review_claim`        | Rule review only: the diff of the turn and the judgment rules that apply to it                               |
 | `codeplumb_review_submit`       | Rule review only: submit findings (each must quote the diff); none accepts the diff                          |
 | `codeplumb_review_dispute`      | Say a rule review finding is wrong, with the reason, instead of changing code                                |
+| `codeplumb_stats`               | Local catch-log counts and fix rates from recent turns                                                       |
+| `codeplumb_health`              | Read-only duplication, coupling, hub, and file-size metrics from the local index                             |
+| `codeplumb_tests`               | Read-only selective test recommendations for a change (never runs tests)                                     |
 
-This list is fixed: it is built into the plugin, the server offers no other tools, and it fetches no tool list from anywhere. The one setting that changes it removes a tool: `codeplumb config set team.originUpload false` leaves out `codeplumb_origin_upload` from the next server start. Every tool reads or writes CodePlumb's own index and files for the current repo. No tool takes a free-form command or code to run, and none passes a request on to another agent or model. Two tools talk to the linked team server. `codeplumb_changes` asks one question when a team is linked and it has no target: which method and path shapes other repositories of the team call or serve, nothing else (`team.crossRepo: false` turns it off). `codeplumb_origin_upload` sends one fix pull request's bug-origin report, once, when it is called (see Teams; `team.originUpload: false`, on by default, turns it off). Teams (below) adds no other tools. When a team server has deep collisions off for a repository, `codeplumb_changes` and `codeplumb changes` answer with direct overlaps only.
+This list is fixed: it is built into the plugin, the server offers no other tools, and it fetches no tool list from anywhere. The one setting that changes it removes a tool: `codeplumb config set team.originUpload false` leaves out `codeplumb_origin_upload` from the next server start. Every tool reads or writes CodePlumb's own index and files for the current repo (except `codeplumb_rules_lint` and `codeplumb_rules_audit_submit` with `run_linters: true`, which run configured repository linters only after explicit human terminal consent). No tool takes a free-form command or code to run, and none passes a request on to another agent or model. Two tools talk to the linked team server. `codeplumb_changes` asks one question when a team is linked and it has no target: which method and path shapes other repositories of the team call or serve, nothing else (`team.crossRepo: false` turns it off). `codeplumb_origin_upload` sends one fix pull request's bug-origin report, once, when it is called (see Teams; `team.originUpload: false`, on by default, turns it off). Teams (below) adds no other tools. When a team server has deep collisions off for a repository, `codeplumb_changes` and `codeplumb changes` answer with direct overlaps only.
 
 ## Similar code & refactoring
 

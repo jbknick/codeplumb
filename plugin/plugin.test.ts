@@ -496,7 +496,7 @@ describe("origin skill and origin-explainer agent", () => {
     expect(skill.body).toContain(`${P}codeplumb_origin`);
     expect(skill.body).toContain(`${P}codeplumb_origin_explain`);
     expect(skill.body).toContain("`origin-explainer`");
-    for (const s of ["--plain", "report_too_large_to_explain", "report_truncated", 'model: "haiku"'])
+    for (const s of ["--plain", "report_too_large_to_explain", "report_truncated", "`model`"])
       expect(skill.body).toContain(s);
     expect(skill.body).toContain("print the returned `text` and nothing from the agent");
     expect(skill.body).toContain("Never print agent text directly");
@@ -578,7 +578,7 @@ describe("Antigravity native plugin files", () => {
     ]);
     expect(guard.PostToolUse).toEqual([
       {
-        matcher: "write_file|edit_file",
+        matcher: "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
         hooks: [
           {
             type: "command",

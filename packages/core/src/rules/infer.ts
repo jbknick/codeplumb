@@ -175,7 +175,8 @@ export function inferRules(store: Store): RuleGroup[] {
     }
     mayUse.push(uses.sort(cmp));
     violations.push(bad.sort((x, y) => cmp(x.to, y.to)));
-    confidence.push(total === 0 ? 1 : 1 - minority / total);
+    const hasIncoming = (incomingByFile[a]?.size ?? 0) > 0;
+    confidence.push(total === 0 ? (hasIncoming ? 1 : 0) : 1 - minority / total);
   }
   // A cycle between two groups that both use each other leaves both allowed, with less confidence.
   const idIndex = new Map(cands.map((c, i) => [c.id, i]));

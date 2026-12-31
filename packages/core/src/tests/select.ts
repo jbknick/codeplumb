@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import { pathOfFileId } from "../ids.js";
+import { pathOfId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { ReviewDiff } from "../review/diff.js";
 import { reviewImpact } from "../review/impact.js";
@@ -330,14 +330,18 @@ export async function selectTests(
   for (const c of impact.consumers) {
     for (const list of [c.direct, c.potential, c.reachable]) {
       for (const item of list) {
-        const p = normalizeRel(pathOfFileId(item.id));
+        const raw = pathOfId(item.id);
+        if (!raw) continue;
+        const p = normalizeRel(raw);
         if (isRunnableTestFile(p) && allTestSet.has(p)) consumerTests.add(p);
       }
     }
   }
   for (const hop of impact.callersByHop) {
     for (const id of hop.ids) {
-      const p = normalizeRel(pathOfFileId(id));
+      const raw = pathOfId(id);
+      if (!raw) continue;
+      const p = normalizeRel(raw);
       if (isRunnableTestFile(p) && allTestSet.has(p)) consumerTests.add(p);
     }
   }

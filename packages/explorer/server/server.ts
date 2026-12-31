@@ -555,6 +555,11 @@ export interface RunningExplorer {
 export async function startOrReuseExplorer(opts: ExplorerServerOptions): Promise<RunningExplorer> {
   const existing = await findRunningExplorer(opts.paths);
   if (existing) {
+    if (opts.port !== undefined && opts.port > 0 && existing.port !== opts.port) {
+      throw new Error(
+        `Explorer is already running on port ${existing.port} (requested port ${opts.port}); stop it or omit --port to reuse it`,
+      );
+    }
     return {
       port: existing.port,
       token: existing.token,

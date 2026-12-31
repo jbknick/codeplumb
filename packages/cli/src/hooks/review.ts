@@ -50,7 +50,7 @@ export function requestText(host: HookHost | undefined, id: string): string {
     return `CodePlumb rule review ${id}: run the codeplumb:rule-reviewer agent (haiku) with review id ${id}, then fix every finding it reports before finishing. If a finding is wrong, call codeplumb_review_dispute with the reason instead of changing code.`;
   const model = modelForHost(host, "fast");
   const target = model ? `a ${model} subagent` : "a subagent using the calling model";
-  return `CodePlumb rule review ${id}: delegate to ${target} if available, otherwise run yourself: call codeplumb_review_claim with id ${id}, check the diff against each rule, call codeplumb_review_submit, and fix or dispute each finding (codeplumb_review_dispute with the reason).`;
+  return `CodePlumb rule review ${id}: delegate to ${target} if available, otherwise run yourself: call codeplumb_review_claim with review_id ${id}, check the diff against each rule, call codeplumb_review_submit, and fix or dispute each finding (codeplumb_review_dispute with the reason).`;
 }
 
 /** The findings a review stored and nobody fixed or disputed. Reviewer-written text is cleaned and cut. */
