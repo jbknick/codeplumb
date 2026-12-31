@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { pathOfFileId } from "../ids.js";
+import { pathOfId } from "../ids.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import { cleanUntrustedText } from "../text/untrusted.js";
@@ -116,8 +116,8 @@ function buildFileNeighborhood(
 
   for (const e of store.effectiveEdges()) {
     if (e.kind === "contains") continue;
-    const srcFile = pathOfFileId(e.src).replace(/\\/g, "/");
-    const dstFile = pathOfFileId(e.dst).replace(/\\/g, "/");
+    const srcFile = pathOfId(e.src)?.replace(/\\/g, "/");
+    const dstFile = pathOfId(e.dst)?.replace(/\\/g, "/");
     if (!srcFile || !dstFile || srcFile === dstFile) continue;
     addLink(srcFile, dstFile);
     addLink(dstFile, srcFile);

@@ -349,6 +349,7 @@ export function recipeStatus(paths: CodePlumbPaths): RecipeStatus {
     indexed: existsSync(paths.dbPath),
   };
   out.rules.stale = stale.size;
+  out.rules.approved = approved - stale.size;
   if (!out.indexed) return out;
   const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
   try {
@@ -374,6 +375,8 @@ export function recipeStatus(paths: CodePlumbPaths): RecipeStatus {
     if (flagged.length > 0) out.flagged = flagged;
     for (const id of staleRuleIds(recipeDrift(store, paths, "working")))
       if (approvedIds.has(id)) stale.add(id);
+    out.rules.stale = stale.size;
+    out.rules.approved = approved - stale.size;
     out.promoted_pending = (
       store.db
         .prepare(

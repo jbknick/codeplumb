@@ -366,6 +366,10 @@ function refPath(token: string): string | undefined {
   if (/^[-@~#]/.test(token) || token.startsWith("/")) return undefined;
   let t = token.replace(/^\.\//, "");
   if (DOCKER_REGISTRY_RE.test(t)) return undefined;
+  // Reject bare web addresses without a scheme (e.g. `docs.example.com/api`) and uppercase shorthands (`N/A`, `CI/CD`).
+  if (/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|dev|app|ai|gov|edu|co)(?:\/|$)/i.test(t))
+    return undefined;
+  if (/^[A-Z0-9]{1,5}\/[A-Z0-9]{1,5}$/.test(t)) return undefined;
   const colon = t.indexOf(":");
   if (colon >= 0) {
     const after = t.slice(colon + 1);

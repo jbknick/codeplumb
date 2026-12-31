@@ -6,6 +6,7 @@ describe("requestText host model selection", () => {
     expect(requestText("claude", "abc123")).toContain("codeplumb:rule-reviewer agent (haiku)");
     expect(requestText(undefined, "abc123")).toContain("codeplumb:rule-reviewer agent (haiku)");
     expect(requestText("codex", "abc123")).toContain("a luna subagent");
+    expect(requestText("codex", "abc123")).toContain("codeplumb_review_claim with review_id abc123");
     expect(requestText("antigravity", "abc123")).toContain("a helium subagent");
     expect(requestText("grok", "abc123")).toContain("a subagent using the calling model");
     expect(requestText("opencode", "abc123")).toContain("a subagent using the calling model");

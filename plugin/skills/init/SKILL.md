@@ -35,5 +35,5 @@ Set up CodePlumb for the current repository using an adaptive, conversational fl
     2. Duplicates (`view: "duplicates"`)
     3. Blast Radius (`view: "review"`)
     4. Feature Slices (`view: "feature-path"`)
-    5. 3D view last (`view: "map-3d"` — opens the existing 3D view only; no visual changes while frozen)
+    5. 3D view last (`view: "map-3d"`)
     Give each returned local `url` to the user as is without fetching it, pause briefly after each view, and stop if they want to skip ahead.

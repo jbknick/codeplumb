@@ -19,10 +19,20 @@ export function defaultHeapMb(totalMemBytes: number = os.totalmem()): number {
   return Math.min(Math.max(4096, Math.floor(totalMemBytes / (2 * 1024 * 1024))), 16384);
 }
 
-/** `NODE_OPTIONS` of the TypeScript indexer: the parent's value plus a heap limit, unless the parent already sets one. */
-export function nodeOptionsWithHeap(parent: string | undefined, heapMb: number): string {
-  if (parent?.includes("--max-old-space-size")) return parent;
-  return [parent, `--max-old-space-size=${heapMb}`].filter(Boolean).join(" ");
+/**
+ * `NODE_OPTIONS` of the TypeScript indexer: the parent's value plus a heap limit. When `override` is true (explicit
+ * `precise.maxHeapMb`), replaces any existing `--max-old-space-size` from the parent environment; otherwise keeps the
+ * parent's existing heap limit.
+ */
+export function nodeOptionsWithHeap(parent: string | undefined, heapMb: number, override = false): string {
+  if (!override && parent?.includes("--max-old-space-size")) return parent;
+  const cleaned = parent
+    ? parent
+        .replace(/--max-old-space-size(?:=\S+|\s+\S+)/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+    : "";
+  return [cleaned, `--max-old-space-size=${heapMb}`].filter(Boolean).join(" ");
 }
 
 /**
@@ -332,7 +342,11 @@ export async function runIndexers(
         lang === "ts"
           ? {
               ...process.env,
-              NODE_OPTIONS: nodeOptionsWithHeap(env.NODE_OPTIONS, opts.maxHeapMb ?? defaultHeapMb()),
+              NODE_OPTIONS: nodeOptionsWithHeap(
+                env.NODE_OPTIONS,
+                opts.maxHeapMb ?? defaultHeapMb(),
+                opts.maxHeapMb !== undefined,
+              ),
             }
           : lang === "csharp" && process.env.DOTNET_ROLL_FORWARD === undefined
             ? { ...process.env, DOTNET_ROLL_FORWARD: "Major" }
@@ -340,21 +354,60 @@ export async function runIndexers(
               ? // rust-analyzer runs cargo, which would create `target/` in the repo; keep it in our temporary folder.
                 { ...process.env, CARGO_TARGET_DIR: path.join(tmpDir, "cargo-target") }
               : { ...process.env };
-      results = await pool(
-        shards.map((shard) => async (): Promise<ShardResult> => {
-          const out = path.join(tmpDir, shard.id, `${lang}.scip`);
-          let outcome: Outcome;
-          try {
-            fs.mkdirSync(path.dirname(out), { recursive: true });
-            fs.rmSync(out, { force: true });
-            outcome = await runOne(binary, shard.args, shard.cwd, timeoutMs, out, { ...base, ...shard.env });
-          } catch (err) {
-            outcome = failed(err);
-          }
-          return { shard, out, outcome };
-        }),
-        concurrency,
-      );
+      const runShards = async (list: Shard[]): Promise<ShardResult[]> =>
+        pool(
+          list.map((shard) => async (): Promise<ShardResult> => {
+            const out = path.join(tmpDir, shard.id, `${lang}.scip`);
+            let outcome: Outcome;
+            try {
+              fs.mkdirSync(path.dirname(out), { recursive: true });
+              fs.rmSync(out, { force: true });
+              outcome = await runOne(binary, shard.args, shard.cwd, timeoutMs, out, {
+                ...base,
+                ...shard.env,
+              });
+            } catch (err) {
+              outcome = failed(err);
+            }
+            return { shard, out, outcome };
+          }),
+          concurrency,
+        );
+      results = await runShards(shards);
+      // If a single-shard TypeScript run runs out of memory on a mid-size/large repo, retry automatically in shards.
+      const tsFiles = opts.files?.get(lang) ?? [];
+      if (
+        lang === "ts" &&
+        opts.shardFiles === undefined &&
+        shards.length === 1 &&
+        tsFiles.length > 150 &&
+        results[0]?.outcome.kind === "failed" &&
+        results[0].outcome.reason === "out of memory"
+      ) {
+        const retryLimit = Math.max(150, Math.ceil(tsFiles.length / 6));
+        opts.warn(
+          `codeplumb: ${spec.binary} ran out of memory on ${tsFiles.length} files; retrying sharded (${retryLimit} files/shard)`,
+        );
+        const retryShards = spec.plan({
+          root: opts.root,
+          repo: opts.repo,
+          dataDir: opts.dataDir,
+          files: tsFiles,
+          packages: opts.packages ?? [],
+          config: {
+            timeoutMs,
+            maxHeapMb: opts.maxHeapMb,
+            concurrency,
+            shardFiles: retryLimit,
+            goos: opts.goos,
+          },
+          tmpDir,
+          out: (id) => path.join(tmpDir, id, `${lang}.scip`),
+        });
+        if (retryShards.length > 1) {
+          results = await runShards(retryShards);
+        }
+      }
     } catch (err) {
       planError = failed(err);
     }

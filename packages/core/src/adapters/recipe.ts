@@ -48,6 +48,9 @@ function ruleStatsOf(
     r.nodes++;
     if (q.unreadable !== undefined) r.unreadable++;
   }
+  // Text rules (e.g. Prisma schemas) emit nodes during `link` without AST matches in `extract`: count their emitted
+  // nodes as matches so `recipe drift` does not falsely flag them as `match_drop`.
+  for (const r of stats.values()) if (r.matches === 0 && r.nodes > 0) r.matches = r.nodes;
   return [...stats.values()].sort((a, b) => cmp(a.ruleId, b.ruleId));
 }
 
