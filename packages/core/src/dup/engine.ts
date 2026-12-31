@@ -384,8 +384,8 @@ interface RunInput {
  * token Jaccard. A side without a token MinHash (a row from before schema v5) is judged by the shape gate alone.
  */
 export function nearScore(
-  f: Pick<Features, "shapeHash" | "minhash" | "nearMinhash">,
-  e: Pick<Features, "shapeHash" | "minhash" | "nearMinhash">,
+  f: Pick<Features, "shapeHash" | "minhash" | "nearMinhash"> & { stmt?: number },
+  e: Pick<Features, "shapeHash" | "minhash" | "nearMinhash"> & { stmt?: number },
   t: Pick<Thresholds, "nearJaccard" | "nearTokenJaccard">,
 ): number | null {
   const sameShape = f.shapeHash !== "" && e.shapeHash === f.shapeHash;
@@ -399,7 +399,11 @@ export function nearScore(
   if (f.nearMinhash.length !== MINHASH_PERMUTATIONS || e.nearMinhash.length !== MINHASH_PERMUTATIONS)
     return shape;
   const tokens = minhashJaccard(f.nearMinhash, e.nearMinhash);
-  return tokens >= t.nearTokenJaccard ? tokens : null;
+  // On large functions (15+ statements) with very high AST shape similarity (>= 0.90), a few scattered 1-line edits
+  // amplify 5x across 5-token shingles, so use a relaxed token floor (0.55) while still rejecting lookup tables.
+  const largeHighShape = (f.stmt ?? 0) >= 15 && (e.stmt ?? 0) >= 15 && (sameShape || shape >= 0.9);
+  const tokenFloor = largeHighShape ? Math.min(t.nearTokenJaccard, 0.55) : t.nearTokenJaccard;
+  return tokens >= tokenFloor ? tokens : null;
 }
 
 /**
