@@ -68,3 +68,4 @@ Instruction files discovered (6):
 
 - **Harness-native `describe` & `overview` (`#745`)**: Claimed 3 functions (`pending`: `1221 -> 1218`), `3/3` accepted (`0` rejected, `0` fallbacks, zero external `claude -p`), workspace overview saved and read back cleanly.
 - **Forbid syntax patterns (`rules backtest`)**: Encoded `.sandcastle/CODING_STANDARDS.md`'s `sandbox-posix-join` (`path.join($$$A)` under `src/sandboxes/**`) and `no-dynamic-node-import` (`import("node:...")` under `src/**`) as version-2 `forbid` rules and ran `codeplumb rules backtest --commits 200` on both (completed in 16 s with zero errors).
+- **Live Explorer (`codeplumb map`)**: Started live server on `127.0.0.1:43124` and verified in headless Chromium across `#/project-map` and `#/duplicates` (`3 groups · 7 functions · about 59 duplicated lines`: `tarDirectory`, `toHostPath`, `isAheadOfHead`) with **zero console errors, zero page errors, and zero 4xx/5xx API responses**.
