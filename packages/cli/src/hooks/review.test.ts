@@ -203,7 +203,7 @@ describe("rule review at Stop", () => {
     await setup();
     await edit("src/b.ts", B2);
     const r = json(await stop("s1", "codex")).reason ?? "";
-    expect(r).toContain("call codeplumb_review_claim with id");
+    expect(r).toContain("call codeplumb_review_claim with review_id");
     expect(r).not.toContain("rule-reviewer");
   });
 

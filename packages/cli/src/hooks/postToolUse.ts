@@ -805,7 +805,7 @@ export async function settleBatch(
       f.kind === "crossing" ||
       f.kind === "cycle" ||
       f.kind === "duplicate" ||
-      (f.kind === "suppression" && f.soft !== true) ||
+      f.kind === "suppression" ||
       f.kind === "forbid",
   );
   const elsewhere = lintAsks.some((a) => a.dir !== undefined);
@@ -814,7 +814,7 @@ export async function settleBatch(
     opts.log,
   );
   if (text !== "" && blocking.length > 0) {
-    const required = blocking.filter((f) => "requiredInCi" in f && f.requiredInCi === true).length;
+    const required = blocking.filter((f) => f.requiredInCi === true).length;
     return {
       kind: "reprompt",
       text: `CodePlumb turn-end check found ${blocking.length} issue(s). Fix them or say why they are intended:\n${text}${asked === "" ? "" : `\n${asked}`}`,
