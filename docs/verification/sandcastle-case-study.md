@@ -63,3 +63,8 @@ Instruction files discovered (6):
   src/templates/parallel-planner-with-review/CODING_STANDARDS.md
   src/templates/sequential-reviewer/CODING_STANDARDS.md
 ```
+
+## Additional End-to-End Checks
+
+- **Harness-native `describe` & `overview` (`#745`)**: Claimed 3 functions (`pending`: `1221 -> 1218`), `3/3` accepted (`0` rejected, `0` fallbacks, zero external `claude -p`), workspace overview saved and read back cleanly.
+- **Forbid syntax patterns (`rules backtest`)**: Encoded `.sandcastle/CODING_STANDARDS.md`'s `sandbox-posix-join` (`path.join($$$A)` under `src/sandboxes/**`) and `no-dynamic-node-import` (`import("node:...")` under `src/**`) as version-2 `forbid` rules and ran `codeplumb rules backtest --commits 200` on both (completed in 16 s with zero errors).

@@ -60,3 +60,9 @@ Instruction files discovered (6):
   AGENTS.md
 rules: 192 stale: 1
 ```
+
+## Additional End-to-End Checks
+
+- **Harness-native `describe` & `overview` (`#745`)**: Claimed 3 functions (`pending`: `2084 -> 2081`), `3/3` accepted (`0` rejected, `0` fallbacks, zero external `claude -p`), workspace overview saved and read back cleanly.
+- **Prisma recipe & status/drift**: Adopted `prisma-model` (33 tables), `prisma-read` (263 emits), and `prisma-write` (183 emits); `recipe status` reported `rules: 3 (3 approved, 0 stale, 0 unapproved)` with zero false `match_drop`. `trace table:Result --up` visited 103 functions/methods; built-in oRPC currently maps 3 of 79+ endpoints (known helper-wrapped oRPC gap `#19`).
+- **Bug origin blame flags (`bc6e74554`)**: Confirmed `git blame -w -M -C` (and even `-C -C -C`) attributes `convertFilterToWhereClause.ts:43` to `8b8c30ce57` (the same-day refactor 57 minutes prior), confirming `origin/blame.ts` already uses optimal git blame flags.
