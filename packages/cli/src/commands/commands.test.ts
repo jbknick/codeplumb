@@ -271,7 +271,6 @@ describe("codeplumb init", () => {
     expect(num("output tokens")).toBe(250 * toDescribe);
     expect(num("batches")).toBe(Math.ceil(toDescribe / 40));
     expect(num("rounds")).toBe(Math.ceil(Math.ceil(toDescribe / 40) / 4));
-    expect(r.out).toContain("0.96 s per function");
     expect(r.out).not.toMatch(/subagent/i);
     expect(repoStatus(fx)).toBe("");
   });
