@@ -89,9 +89,12 @@ function isInstructionPath(p: string): boolean {
     base === "CLAUDE.md" ||
     base === "AGENTS.md" ||
     base === "GEMINI.md" ||
+    base === "CODING_STANDARDS.md" ||
+    base === "CONVENTIONS.md" ||
     p === ".github/copilot-instructions.md" ||
     p === ".windsurfrules" ||
-    /^\.cursor\/rules\/[^/]+\.mdc$/.test(p)
+    /^\.cursor\/rules\/[^/]+\.mdc$/.test(p) ||
+    /^\.(?:agents|claude)\/skills\/.+\/SKILL\.md$/.test(p)
   );
 }
 

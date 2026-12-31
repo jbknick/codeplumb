@@ -234,10 +234,11 @@ export function computeImpact(store: Store, changes: SymbolChange[], opts: Impac
     ...sources.filter((c) => c.after && FUNCTION_LIKE.has(c.after.kind)).map((c) => c.after?.complexity ?? 0),
   );
 
+  const prodHop1Callers = [...hop1Callers].filter((id) => !isTestFile(g.pathOf(id)));
   const risk = computeRisk({
     signatureChangedExported: sources.some((c) => c.signatureChanged && exportedNow(c)),
     removedExportedWithCallers: removedStillUsed.length > 0,
-    hop1Callers: hop1Callers.size,
+    hop1Callers: prodHop1Callers.length,
     crossings: crossings.length,
     maxComplexity: maxComplexity > COMPLEXITY_THRESHOLD ? maxComplexity : 0,
     untested: functions.some((c) => !importedByTest((c.after ?? c.before)?.path ?? "")),
