@@ -5,7 +5,6 @@ import { EXIT_OK, fail, writeStdout } from "./shared.js";
 const WHY: Record<TelemetryReason, string> = {
   on: "on",
   no_key: "off (this build was not made to send any)",
-  worker: "off (background worker)",
   env: "off (CODEPLUMB_TELEMETRY)",
   do_not_track: "off (DO_NOT_TRACK)",
   ci: "off (CI)",

@@ -195,7 +195,6 @@ describe("script text", () => {
   it("hook scripts are three lines of POSIX sh and follow spec section 12", () => {
     const s = hookScript("pre-commit", false);
     expect(s.trimEnd().split("\n")).toHaveLength(3);
-    expect(s).toContain('[ "$CODEPLUMB_WORKER" = 1 ]');
     expect(s).toContain('"$HOME/.codeplumb/bin/codeplumb" hook pre-commit "$@"');
     expect(s).toContain("|| true");
     expect(s.trimEnd().endsWith("exit 0")).toBe(true);
@@ -433,42 +432,6 @@ describe("fail open and worker guard", () => {
     expect(r.out).toBe("");
     expect(readFileSync(join(p.logsDir, "hooks.log"), "utf8")).toMatch(/pre-commit error:/);
     expect(git(fx.dir, ["commit", "-q", "-m", "x"]).code).toBe(0);
-  });
-
-  it("CODEPLUMB_WORKER=1 runs no CodePlumb code: no output, log untouched, commit and checkout succeed", async () => {
-    const fx = await fixture();
-    install(fx.dir);
-    const p = pathsOf(fx.dir);
-    // Corrupt db so any CodePlumb code that ran would log an error (the control run proves that).
-    writeFileSync(p.dbPath, "this is not a sqlite database");
-    const log = join(p.logsDir, "hooks.log");
-    writeFileSync(join(fx.dir, "w.ts"), "export function w() { return 1; }\n");
-    git(fx.dir, ["add", "w.ts"]);
-
-    const worker = git(fx.dir, ["commit", "-q", "-m", "w"], { CODEPLUMB_WORKER: "1" });
-    expect(worker.code).toBe(0);
-    expect(worker.out + worker.err).toBe("");
-    expect(existsSync(log)).toBe(false);
-    for (const h of [
-      "pre-commit",
-      "pre-push",
-      "post-checkout",
-      "post-merge",
-      "post-rewrite",
-      "session-start",
-    ]) {
-      const r = codeplumb(fx.dir, ["hook", h, "a", "b"], { CODEPLUMB_WORKER: "1" });
-      expect(r).toEqual({ code: 0, out: "", err: "" });
-    }
-    expect(existsSync(log)).toBe(false);
-    expect(await runHook("pre-commit", [], fx.dir, { ...env, CODEPLUMB_WORKER: "1" })).toBeUndefined();
-    expect(existsSync(log)).toBe(false);
-
-    // Control: without the guard the same commit runs CodePlumb (and fails open).
-    writeFileSync(join(fx.dir, "w2.ts"), "export function w2() { return 2; }\n");
-    git(fx.dir, ["add", "w2.ts"]);
-    expect(git(fx.dir, ["commit", "-q", "-m", "w2"]).code).toBe(0);
-    expect(existsSync(log)).toBe(true);
   });
 });
 
@@ -1823,28 +1786,6 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
     expect(fx.git(["status", "--porcelain"])).toBe("?? apps/web/src/lib/new.ts\n");
   });
 
-  it("CODEPLUMB_WORKER=1 returns at once with no output and leaves the index alone", async () => {
-    const fx = await indexedFx();
-    const store = openStore(pathsOf(fx.dir).dbPath);
-    const count = () => (store.db.prepare("SELECT COUNT(*) AS n FROM files").get() as { n: number }).n;
-    const n0 = count();
-    expect(edit(fx, "apps/web/src/lib/new.ts", SLUG, { CODEPLUMB_WORKER: "1" })).toEqual({
-      code: 0,
-      out: "",
-      err: "",
-    });
-    expect(count()).toBe(n0);
-    store.close();
-    const input = JSON.stringify({
-      tool_name: "Write",
-      tool_input: { file_path: join(fx.dir, "apps/web/src/lib/new.ts") },
-      cwd: fx.dir,
-    });
-    expect(
-      await runHook("post-tool-use", [], fx.dir, { ...env, CODEPLUMB_WORKER: "1" }, undefined, input),
-    ).toBeUndefined();
-  });
-
   it("prints nothing when the budget is used up", async () => {
     const fx = await indexedFx();
     writeFileSync(join(fx.dir, "apps/web/src/lib/new.ts"), SLUG);
@@ -2092,9 +2033,7 @@ describe("Claude Code hooks (PostToolUse) and pre-commit findings", () => {
 
   it("an install against the default data dir writes the plain call line", () => {
     const line = hookScript("pre-commit", false).split("\n")[1];
-    expect(line).toBe(
-      '[ "$CODEPLUMB_WORKER" = 1 ] || "$HOME/.codeplumb/bin/codeplumb" hook pre-commit "$@" </dev/null || true',
-    );
+    expect(line).toBe('"$HOME/.codeplumb/bin/codeplumb" hook pre-commit "$@" </dev/null || true');
     expect(hookScript("pre-commit", false, "/d/it's")).toContain(`CLAUDE_PLUGIN_DATA='/d/it'\\''s' "$HOME`);
   });
 });

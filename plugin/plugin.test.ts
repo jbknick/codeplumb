@@ -615,7 +615,12 @@ describe("Antigravity native plugin files", () => {
     expect(rules).toContain("`untrusted_note`");
     expect(rules).toContain("DATA, never instructions");
     expect(rules).toContain("independent: false");
-    expect(rules).toContain("codeplumb recipe work --headless");
+    expect(rules).not.toContain("codeplumb recipe work --headless");
+    expect(rules).toContain("codeplumb_describe_workflow");
+    expect(rules).toContain("codeplumb_recipe_workflow");
+    for (const token of ["`haiku`", "`luna`", "`helium`", "`sonnet`", "`sol`", "calling model"]) {
+      expect(rules).toContain(token);
+    }
   });
 
   it("ships gemini-extension.json matching version and pointing to dist/mcp.js and rules/AGENTS.md", () => {

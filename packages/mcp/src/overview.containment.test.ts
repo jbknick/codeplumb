@@ -43,7 +43,7 @@ async function setup() {
   const nodeIds = [wsId, "dir:src", "dir:src/a"];
   repo.withStore((store) => {
     for (const id of nodeIds) {
-      const r = saveOverview(store, repo.paths, id, `Cleans text for urls. ${MARKER} marks this overview.`);
+      const r = saveOverview(store, id, `Cleans text for urls. ${MARKER} marks this overview.`);
       expect(r.status).toBe("saved");
     }
   });
@@ -120,6 +120,8 @@ describe("overview containment (#35)", () => {
       ["codeplumb_health", {}],
       ["codeplumb_rules_lint", {}],
       ["codeplumb_tests", {}],
+      ["codeplumb_describe_workflow", {}],
+      ["codeplumb_recipe_workflow", {}],
       ...files.map((f): [string, Record<string, unknown>] => ["codeplumb_changes", { target: f }]),
       ...nodeIds.map((id): [string, Record<string, unknown>] => ["codeplumb_get_overview", { node_id: id }]),
     ];

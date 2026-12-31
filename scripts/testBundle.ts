@@ -1,11 +1,11 @@
 // Bundles the real plugin entries from source into a temp plugin home, for the tests that spawn them. It uses the
-// entries, externals and prompts copy of tsup.config.ts, so a test runs what the build ships, but needs no
+// entries and externals of tsup.config.ts, so a test runs what the build ships, but needs no
 // plugin/dist: it works on a fresh checkout and always runs the current source.
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { build } from "tsup";
-import { copyPrompts, entry, external } from "../tsup.config.js";
+import { entry, external } from "../tsup.config.js";
 
 const root = join(import.meta.dirname, "..");
 
@@ -50,7 +50,6 @@ export async function bundlePlugin(names: (keyof typeof entry)[]): Promise<TestB
       dts: false,
       config: false,
     });
-    copyPrompts(join(home, "dist"), root);
   } catch (err) {
     cleanup();
     throw err;

@@ -902,7 +902,7 @@ describe("codeplumb search / node", () => {
     expect(JSON.parse(r.out)[0]).toMatchObject({ name: "brandNewThing" });
   });
 
-  it.each([["search", "x"], ["node", "x"], ["trace", "x"], ["usage"], ["config", "get", "precommit.mode"]])(
+  it.each([["search", "x"], ["node", "x"], ["trace", "x"], ["usage"], ["config", "get", "duplicates.mode"]])(
     "%s exits 2 outside a git repository",
     (...args) => {
       const dir = mkdtempSync(join(tmpdir(), "codeplumb-nogit-"));
@@ -989,38 +989,38 @@ describe("codeplumb usage and backlog after an index reset", () => {
 describe("codeplumb config", () => {
   it("sets and gets a value, persisting it in the project config", async () => {
     const fx = await fixture("single-pkg");
-    expect(run(fx.dir, ["config", "get", "precommit.mode"]).out).toBe("off\n");
-    const s = run(fx.dir, ["config", "set", "precommit.mode", "timeboxed"]);
+    expect(run(fx.dir, ["config", "get", "duplicates.mode"]).out).toBe("warn\n");
+    const s = run(fx.dir, ["config", "set", "duplicates.mode", "block"]);
     expect(s.err).toBe("");
     expect(s.code).toBe(0);
-    expect(run(fx.dir, ["config", "get", "precommit.mode"]).out).toBe("timeboxed\n");
-    expect(run(fx.dir, ["config", "set", "precommit.budgetMs", "1234"]).code).toBe(0);
-    expect(run(fx.dir, ["config", "get", "precommit.budgetMs"]).out).toBe("1234\n");
+    expect(run(fx.dir, ["config", "get", "duplicates.mode"]).out).toBe("block\n");
+    expect(run(fx.dir, ["config", "set", "backlogReminderThreshold", "250"]).code).toBe(0);
+    expect(run(fx.dir, ["config", "get", "backlogReminderThreshold"]).out).toBe("250\n");
     expect(run(fx.dir, ["config", "set", "exclude", '["a/**","b"]']).code).toBe(0);
     expect(JSON.parse(run(fx.dir, ["config", "get", "exclude"]).out)).toEqual(["a/**", "b"]);
-    expect(JSON.parse(run(fx.dir, ["config", "get", "precommit"]).out)).toMatchObject({
-      mode: "timeboxed",
-      budgetMs: 1234,
+    expect(JSON.parse(run(fx.dir, ["config", "get", "duplicates"]).out)).toMatchObject({
+      mode: "block",
     });
     expect(repoStatus(fx)).toBe("");
   });
 
-  it("sets the optional worker.binary (the headless worker's claude path)", async () => {
+  it("rejects removed worker and precommit keys", async () => {
     const fx = await fixture("single-pkg");
-    expect(run(fx.dir, ["config", "set", "worker.binary", "/opt/claude/bin/claude"]).code).toBe(0);
-    expect(run(fx.dir, ["config", "get", "worker.binary"]).out).toBe("/opt/claude/bin/claude\n");
-    expect(run(fx.dir, ["config", "set", "worker.other", "1"]).code).toBe(1);
+    expect(run(fx.dir, ["config", "set", "worker.binary", "/opt/claude/bin/claude"]).code).toBe(1);
+    expect(run(fx.dir, ["config", "get", "worker.binary"]).code).toBe(1);
+    expect(run(fx.dir, ["config", "set", "precommit.mode", "timeboxed"]).code).toBe(1);
+    expect(run(fx.dir, ["config", "get", "precommit.mode"]).code).toBe(1);
   });
 
   it("rejects invalid values and unknown keys with a clear message and leaves the config alone", async () => {
     const fx = await fixture("single-pkg");
-    const bad = run(fx.dir, ["config", "set", "precommit.mode", "sometimes"]);
+    const bad = run(fx.dir, ["config", "set", "duplicates.mode", "sometimes"]);
     expect(bad.code).toBe(1);
-    expect(bad.err).toMatch(/Invalid value for precommit\.mode/);
-    expect(run(fx.dir, ["config", "get", "precommit.mode"]).out).toBe("off\n");
-    const num = run(fx.dir, ["config", "set", "precommit.budgetMs", "-5"]);
+    expect(bad.err).toMatch(/Invalid value for duplicates\.mode/);
+    expect(run(fx.dir, ["config", "get", "duplicates.mode"]).out).toBe("warn\n");
+    const num = run(fx.dir, ["config", "set", "backlogReminderThreshold", "-5"]);
     expect(num.code).toBe(1);
-    expect(num.err).toMatch(/Invalid value for precommit\.budgetMs/);
+    expect(num.err).toMatch(/Invalid value for backlogReminderThreshold/);
     const unknown = run(fx.dir, ["config", "set", "nope.key", "1"]);
     expect(unknown.code).toBe(1);
     expect(unknown.err).toContain("Unknown config key: nope.key");
@@ -1150,30 +1150,6 @@ describe("codeplumb backlog", () => {
     }
     expect(JSON.parse(run(fx.dir, ["backlog", "--json"]).out).fallback).toBe(1);
     expect(run(fx.dir, ["backlog"]).out).toContain("Fallback descriptions (written without a model): 1");
-  });
-});
-
-describe("codeplumb recipe work --headless", () => {
-  it("prints no worker and leaves the queue alone when claude is not signed in; refuses without --headless", async () => {
-    const fx = await fixture("recipe-probes");
-    expect(run(fx.dir, ["init", "--estimate"]).code).toBe(0);
-    const bin = mkdtempSync(join(tmpdir(), "codeplumb-cli-fake-claude-"));
-    try {
-      const claude = join(bin, "claude");
-      writeFileSync(claude, "#!/bin/sh\necho '{\"loggedIn\":false}'\n", { mode: 0o755 });
-      expect(run(fx.dir, ["config", "set", "worker.binary", claude]).code).toBe(0);
-      const before = JSON.parse(run(fx.dir, ["recipe", "status", "--json"]).out).work;
-      expect(before.pending).toBeGreaterThan(0);
-      const r = run(fx.dir, ["recipe", "work", "--headless"]);
-      expect(r.code).toBe(0);
-      expect(r.out).toBe("no worker\n");
-      expect(JSON.parse(run(fx.dir, ["recipe", "status", "--json"]).out).work).toEqual(before);
-      expect(run(fx.dir, ["recipe", "work"]).code).toBe(1);
-      expect(run(fx.dir, ["recipe", "work", "--headless", "--role", "boss"]).code).toBe(1);
-      expect(run(fx.dir, ["recipe", "work", "--headless", "--limit", "0"]).code).toBe(1);
-    } finally {
-      rmSync(bin, { recursive: true, force: true });
-    }
   });
 });
 

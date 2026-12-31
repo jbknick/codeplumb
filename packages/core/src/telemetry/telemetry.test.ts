@@ -57,7 +57,6 @@ describe("telemetryStatus", () => {
     [{ CODEPLUMB_TELEMETRY: "off" }, "env"],
     [{ CODEPLUMB_TELEMETRY: "0" }, "env"],
     [{ CI: "true" }, "ci"],
-    [{ CODEPLUMB_WORKER: "1" }, "worker"],
   ])("is off with %o, whatever the user chose", (extra, reason) => {
     setTelemetry(true, env);
     expect(telemetryStatus({ ...env, ...extra }, KEY)).toEqual({ on: false, reason, ask: false });

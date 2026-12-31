@@ -63,7 +63,7 @@ describe("codeplumb_get_overview and codeplumb_save_overview", () => {
       node_id: wsId,
       cached: true,
       untrusted_overview: `${TEXT} Second line.`,
-      model: "sonnet",
+      model: "calling_model",
     });
   });
 
@@ -190,7 +190,12 @@ describe("codeplumb_get_overview and codeplumb_save_overview", () => {
     });
     const rows = usage(repo);
     expect(rows).toHaveLength(1);
-    expect(rows[0]).toMatchObject({ task: "overview", model: "sonnet", effort: "low", source: "explainer" });
+    expect(rows[0]).toMatchObject({
+      task: "overview",
+      model: "calling_model",
+      effort: "low",
+      source: "explainer",
+    });
     expect(rows[0]?.functions).toBeGreaterThan(0);
   });
 });

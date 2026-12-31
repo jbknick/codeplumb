@@ -1,5 +1,13 @@
-import type { TaskName } from "../config/index.js";
 import type { Store } from "../store/index.js";
+
+export type TaskName =
+  | "describe.init"
+  | "describe.sync"
+  | "describe.retry"
+  | "overview"
+  | "explain"
+  | "recipe.draft"
+  | "recipe.review";
 
 /**
  * Approximate list prices in US dollars per million tokens (input, output). These are an ESTIMATE kept in one

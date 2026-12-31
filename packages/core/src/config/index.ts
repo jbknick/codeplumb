@@ -7,22 +7,6 @@ import { loadIgnores } from "../ignore/load.js";
 import { globRefusal } from "../ignore/validate.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 
-const TASK_NAMES = [
-  "describe.init",
-  "describe.sync",
-  "describe.precommit",
-  "describe.retry",
-  "overview",
-  "explain",
-  "recipe.draft",
-  "recipe.review",
-] as const;
-
-const RouteSchema = z.object({
-  model: z.enum(["haiku", "sonnet", "opus"]),
-  effort: z.enum(["low", "medium", "high"]),
-});
-
 /** A team server URL: https, or http for localhost and 127.0.0.1 only (spec section 5). */
 export function isTeamServerUrl(value: string): boolean {
   let url: URL;
@@ -70,66 +54,51 @@ const TeamSchema = z.object({
   originUpload: z.boolean().default(true),
 });
 
-export const CodePlumbConfigSchema = z.object({
-  precommit: z.object({
-    mode: z.enum(["off", "timeboxed", "strict"]),
-    budgetMs: z.number().int().nonnegative(),
-    maxFunctions: z.number().int().nonnegative(),
-  }),
-  routing: z.object({
-    "describe.init": RouteSchema,
-    "describe.sync": RouteSchema,
-    "describe.precommit": RouteSchema,
-    "describe.retry": RouteSchema,
-    overview: RouteSchema,
-    explain: RouteSchema,
-    "recipe.draft": RouteSchema,
-    "recipe.review": RouteSchema,
-  }),
-  exclude: z.array(z.string()),
-  /** Globs of the committed `.codeplumb/ignore.json`; set by `loadConfig`, not read from config files (spec section 5). */
-  ignored: z.array(z.string()).optional(),
-  workspaces: z.object({
-    overrides: z.record(z.string(), z.object({ kind: z.enum(["app", "package"]).optional() })),
-  }),
-  duplicates: z.object({
-    mode: z.enum(["warn", "block"]),
-    ignore: z.array(z.string()),
-    thresholds: z.object({
-      nearJaccard: z.number().min(0).max(1),
-      nearTokenJaccard: z.number().min(0).max(1),
-      codeVectorTokenJaccard: z.number().min(0).max(1),
-      codeVector: z.number().min(0).max(1),
-      semantic: z.number().min(0).max(1),
+export const CodePlumbConfigSchema = z
+  .object({
+    exclude: z.array(z.string()),
+    /** Globs of the committed `.codeplumb/ignore.json`; set by `loadConfig`, not read from config files (spec section 5). */
+    ignored: z.array(z.string()).optional(),
+    workspaces: z.object({
+      overrides: z.record(z.string(), z.object({ kind: z.enum(["app", "package"]).optional() })),
     }),
-  }),
-  /** Recipe lifecycle (spec section 5): only approved rules apply; the gate's match floor; the review sample size. */
-  recipes: z.object({
-    requireApproval: z.boolean(),
-    minMatches: z.number().int().nonnegative(),
-    reviewSample: z.number().int().nonnegative(),
-  }),
-  /** The turn-end suppression check (spec section 14): `base` is the ref it compares against (default: the merge-base with the default branch). */
-  check: z.object({ base: z.string().min(1).optional() }).optional(),
-  backlogReminderThreshold: z.number().int().nonnegative(),
-  renameSuggestions: z.boolean(),
-  worker: z.object({ binary: z.string().min(1).optional() }).optional(),
-  precise: z
-    .object({
-      mode: z.enum(["auto", "off"]).optional(),
-      scip: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
-      timeoutMs: z.number().int().positive().optional(),
-      maxHeapMb: z.number().int().min(1024).max(65536).optional(),
-      concurrency: z.number().int().min(1).max(64).optional(),
-      shardFiles: z.number().int().min(1).optional(),
-      goos: z.array(z.string().regex(/^[a-z0-9]+$/)).optional(),
-    })
-    .optional(),
-  /** Absent means no team: every command behaves as it did before teams (spec section 5). */
-  team: TeamSchema.optional(),
-});
+    duplicates: z.object({
+      mode: z.enum(["warn", "block"]),
+      ignore: z.array(z.string()),
+      thresholds: z.object({
+        nearJaccard: z.number().min(0).max(1),
+        nearTokenJaccard: z.number().min(0).max(1),
+        codeVectorTokenJaccard: z.number().min(0).max(1),
+        codeVector: z.number().min(0).max(1),
+        semantic: z.number().min(0).max(1),
+      }),
+    }),
+    /** Recipe lifecycle (spec section 5): only approved rules apply; the gate's match floor; the review sample size. */
+    recipes: z.object({
+      requireApproval: z.boolean(),
+      minMatches: z.number().int().nonnegative(),
+      reviewSample: z.number().int().nonnegative(),
+    }),
+    /** The turn-end suppression check (spec section 14): `base` is the ref it compares against (default: the merge-base with the default branch). */
+    check: z.object({ base: z.string().min(1).optional() }).optional(),
+    backlogReminderThreshold: z.number().int().nonnegative(),
+    renameSuggestions: z.boolean(),
+    precise: z
+      .object({
+        mode: z.enum(["auto", "off"]).optional(),
+        scip: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]).optional(),
+        timeoutMs: z.number().int().positive().optional(),
+        maxHeapMb: z.number().int().min(1024).max(65536).optional(),
+        concurrency: z.number().int().min(1).max(64).optional(),
+        shardFiles: z.number().int().min(1).optional(),
+        goos: z.array(z.string().regex(/^[a-z0-9]+$/)).optional(),
+      })
+      .optional(),
+    /** Absent means no team: every command behaves as it did before teams (spec section 5). */
+    team: TeamSchema.optional(),
+  })
+  .strict();
 
-export type TaskName = (typeof TASK_NAMES)[number];
 export type CodePlumbConfig = z.infer<typeof CodePlumbConfigSchema>;
 
 type DeepPartial<T> = T extends readonly unknown[]
@@ -198,17 +167,6 @@ export function defaultConfig(): CodePlumbConfig {
 
 function defaults(): CodePlumbConfig {
   return {
-    precommit: { mode: "off", budgetMs: 20000, maxFunctions: 50 },
-    routing: {
-      "describe.init": { model: "haiku", effort: "low" },
-      "describe.sync": { model: "haiku", effort: "low" },
-      "describe.precommit": { model: "haiku", effort: "low" },
-      "describe.retry": { model: "sonnet", effort: "low" },
-      overview: { model: "sonnet", effort: "low" },
-      explain: { model: "sonnet", effort: "medium" },
-      "recipe.draft": { model: "haiku", effort: "low" },
-      "recipe.review": { model: "haiku", effort: "low" },
-    },
     exclude: [],
     workspaces: { overrides: {} },
     duplicates: {

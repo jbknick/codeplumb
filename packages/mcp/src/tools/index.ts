@@ -3,6 +3,7 @@ import { browseTool } from "./browse.js";
 import { changesTool } from "./changes.js";
 import { claimTool } from "./claim.js";
 import { conventionsTool } from "./conventions.js";
+import { describeWorkflowTool } from "./describeWorkflow.js";
 import { findSimilarTool } from "./findSimilar.js";
 import { healthTool } from "./health.js";
 import { ignoreStatusTool } from "./ignoreStatus.js";
@@ -19,6 +20,7 @@ import { recipeClaimTool } from "./recipeClaim.js";
 import { recipeReviewTool } from "./recipeReview.js";
 import { recipeStatusTool } from "./recipeStatus.js";
 import { recipeSubmitTool } from "./recipeSubmit.js";
+import { recipeWorkflowTool } from "./recipeWorkflow.js";
 import { reviewClaimTool } from "./reviewClaim.js";
 import { reviewDisputeTool } from "./reviewDispute.js";
 import { reviewSubmitTool } from "./reviewSubmit.js";
@@ -39,6 +41,7 @@ import { traceTool } from "./trace.js";
 export const TOOLS: Tool[] = [
   claimTool,
   submitTool,
+  describeWorkflowTool,
   findSimilarTool,
   searchTool,
   browseTool,
@@ -53,6 +56,7 @@ export const TOOLS: Tool[] = [
   recipeClaimTool,
   recipeSubmitTool,
   recipeReviewTool,
+  recipeWorkflowTool,
   conventionsTool,
   originTool,
   originExplainTool,

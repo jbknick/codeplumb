@@ -80,7 +80,6 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   const dist = path.dirname(bootstrapPath);
   const pluginRoot = path.dirname(dist);
   const isHook = argv[0] === "hook";
-  if (isHook && process.env.CODEPLUMB_WORKER === "1") return;
 
   const problem = nodeVersionProblem();
   if (problem) {

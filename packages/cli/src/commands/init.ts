@@ -22,7 +22,6 @@ import {
   reattachOverlay,
   rebuildSimilarEdges,
   resetStaleStore,
-  SECONDS_PER_FUNCTION_SEQUENTIAL,
   syncBacklog,
   syncTeamDescriptions,
   templateLines,
@@ -42,8 +41,6 @@ const nf = new Intl.NumberFormat("en-US");
 
 /** Estimate block printed by `codeplumb init --estimate` (spec section 10); no model is ever called. */
 export function estimateLines(e: Estimate, exportsFirst: boolean): string[] {
-  const minutes = (e.toDescribe * SECONDS_PER_FUNCTION_SEQUENTIAL) / 60;
-  const time = minutes > 0 && minutes < 1 ? "<1" : nf.format(Math.round(minutes));
   return [
     `Description estimate${exportsFirst ? " (exported and entry-file functions only)" : ""}, no model calls made:`,
     `  function-like:  ${nf.format(e.functionLike)}`,
@@ -53,7 +50,6 @@ export function estimateLines(e: Estimate, exportsFirst: boolean): string[] {
     `  output tokens:  ${nf.format(e.outputTokens)}`,
     `  batches:        ${nf.format(e.batches)} (${BATCH_SIZE} functions each)`,
     `  rounds:         ${nf.format(e.rounds)} (${BATCHES_PER_ROUND} batches each)`,
-    `  sequential headless time: about ${time} min (${SECONDS_PER_FUNCTION_SEQUENTIAL} s per function, measured in M0)`,
   ];
 }
 

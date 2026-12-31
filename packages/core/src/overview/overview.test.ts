@@ -62,19 +62,15 @@ describe("validateOverviewText", () => {
 describe("saveOverview and getOverview", () => {
   it("round-trips and replaces an earlier overview for the same node", () => {
     expect(getOverview(ix.store, "ws:pnpm-turbo:@acme/utils").status).toBe("missing");
-    expect(saveOverview(ix.store, ix.paths, "ws:pnpm-turbo:@acme/utils", "First version.").status).toBe(
-      "saved",
-    );
-    expect(saveOverview(ix.store, ix.paths, "ws:pnpm-turbo:@acme/utils", "Second version.").status).toBe(
-      "saved",
-    );
+    expect(saveOverview(ix.store, "ws:pnpm-turbo:@acme/utils", "First version.").status).toBe("saved");
+    expect(saveOverview(ix.store, "ws:pnpm-turbo:@acme/utils", "Second version.").status).toBe("saved");
     const r = getOverview(ix.store, "ws:pnpm-turbo:@acme/utils");
     expect(r.status === "fresh" && r.overview.text).toBe("Second version.");
     expect(ix.store.db.prepare("SELECT count(*) AS n FROM overviews").get()).toEqual({ n: 1 });
   });
 
   it("goes stale when a file inside is renamed, with the same code in it", () => {
-    saveOverview(ix.store, ix.paths, "ws:pnpm-turbo:@acme/utils", "Before the rename.");
+    saveOverview(ix.store, "ws:pnpm-turbo:@acme/utils", "Before the rename.");
     expect(getOverview(ix.store, "ws:pnpm-turbo:@acme/utils").status).toBe("fresh");
     const row = ix.store.db
       .prepare("SELECT id, path FROM files WHERE workspace_id = 'ws:pnpm-turbo:@acme/utils' LIMIT 1")

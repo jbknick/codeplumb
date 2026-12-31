@@ -1,12 +1,10 @@
 // Cached package and folder overviews (spec sections 9 and 15). An overview is model-written prose about untrusted
 // code, written only when the user asks. It is stored with an `input_key` so it goes stale when anything inside changes.
 import { createHash } from "node:crypto";
-import { loadConfig } from "../config/index.js";
 import { contentKey, FUNCTION_LIKE_KINDS } from "../describe/factsheet.js";
 import { scanInjection } from "../describe/filters.js";
 import { scanSecrets } from "../describe/secrets.js";
 import { logUsage } from "../describe/usage.js";
-import type { CodePlumbPaths } from "../paths/index.js";
 import type { Store } from "../store/index.js";
 import { trimEndChars } from "../text/trim.js";
 
@@ -153,29 +151,30 @@ export type SaveOverviewResult =
 
 /**
  * Validates and stores an overview for the node's current contents (replacing any earlier one) and logs one
- * `usage_log` row with `source: explainer`. The model and effort come from the `overview` routing entry.
+ * `usage_log` row with `source: explainer`.
  */
 export function saveOverview(
   store: Store,
-  paths: CodePlumbPaths,
   nodeId: string,
   text: unknown,
+  opts: { model?: string; effort?: string } = {},
 ): SaveOverviewResult {
   const target = overviewTarget(store, nodeId);
   if (!target) return { status: "not_found" };
   const checked = validateOverviewText(text);
   if (!checked.ok) return { status: "rejected", reason: checked.reason, detail: checked.detail };
-  const route = loadConfig(paths).routing.overview;
+  const model = opts.model ?? "calling_model";
+  const effort = opts.effort ?? "low";
   store.tx(() => {
     store.db
       .prepare(
         "INSERT OR REPLACE INTO overviews(node_id, text, input_key, model, created_at) VALUES (?, ?, ?, ?, ?)",
       )
-      .run(target.nodeId, checked.text, target.inputKey, route.model, new Date().toISOString());
+      .run(target.nodeId, checked.text, target.inputKey, model, new Date().toISOString());
     logUsage(store, {
       task: "overview",
-      model: route.model,
-      effort: route.effort,
+      model,
+      effort,
       functions: target.functions,
       source: "explainer",
     });
