@@ -145,7 +145,8 @@ codeplumb/
 Project config (`<dataDir>/config.json`) is deep-merged over global (`~/.codeplumb/config.json`) over defaults.
 
 ```ts
-type CodePlumbConfig = { // strict top-level schema: unknown keys (including removed `precommit`, `worker` and `routing`) are rejected
+type CodePlumbConfig = {
+  // strict top-level schema: unknown keys (including removed `precommit`, `worker` and `routing`) are rejected
   exclude: string[]; // extra globs, added to built-ins
   workspaces: { overrides: Record<string, { kind?: "app" | "package" }> }; // keyed by workspace id (`ws:<repo>:<name>`), package name or directory
   duplicates: {
