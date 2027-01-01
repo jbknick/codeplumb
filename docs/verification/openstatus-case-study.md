@@ -81,7 +81,7 @@ Likely causes (leads to check, not verdicts)
 - **Rules:** two backtested forbid rules, 0 hits in 200 commits.
 - **Describe and overview:** 3 of 3 accepted and found by description text; overview saved and read back.
 - **Hooks:** Stop blocks once for a planted forbidden call, an undeclared import, an exact copy and a new import cycle, then stays silent.
-- **Explorer:** every view that applies to the repo answered 200 in headless Chromium. `page-api` is disabled (greyed out in the sidebar, 404 when opened by URL) because the index has no page routes. `map-3d` was only smoke-tested. A second `codeplumb map --port 43124` on a repo already being served exits 1: `Explorer is already running on port 43123 (requested port 43124); stop it or omit --port to reuse it`.
+- **Explorer:** every view that applies to the repo answered 200 in headless Chromium. `page-api` is disabled (grayed out in the sidebar, 404 when opened by URL) because the index has no page routes. `map-3d` was only smoke-tested. A second `codeplumb map --port 43124` on a repo already being served exits 1: `Explorer is already running on port 43123 (requested port 43124); stop it or omit --port to reuse it`.
 - **Team and CI suites (not repo-specific):** `action/` and `packages/protocol/` 1,227 of 1,227; `packages/core/src/team/` and `packages/explorer/server/team.test.ts` 652 of 652.
 
 ## Known Gaps

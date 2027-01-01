@@ -79,7 +79,7 @@ CodePlumb rule review aac1de5aca51947b: run the codeplumb:rule-reviewer agent (h
 - **Turn-end checks:** Stop blocks with reasons on a planted suppression, cycle and duplicate, and stays silent on the second re-prompt. With a judgment rule it blocks with a review id; `review_claim` returns the diff and rule, and refuses a made-up id.
 - **Check:** baseline 34 cycles, 88 duplicates; waivers over 120 days are refused with exit 2.
 - **Describe and overview:** 3 of 3 accepted and found by description text; overview saved and read back.
-- **Explorer:** every view that applies to the repo answered 200 in headless Chromium. `page-api` is disabled (greyed out in the sidebar, 404 when opened by URL) because the index has no page routes. `map-3d` was only smoke-tested. A second `codeplumb map --port 43124` on a repo already being served exits 1: `Explorer is already running on port 43123 (requested port 43124); stop it or omit --port to reuse it`.
+- **Explorer:** every view that applies to the repo answered 200 in headless Chromium. `page-api` is disabled (grayed out in the sidebar, 404 when opened by URL) because the index has no page routes. `map-3d` was only smoke-tested. A second `codeplumb map --port 43124` on a repo already being served exits 1: `Explorer is already running on port 43123 (requested port 43124); stop it or omit --port to reuse it`.
 - **Team and CI suites (not repo-specific):** `action/` and `packages/protocol/` 1,227 of 1,227; `packages/core/src/team/` and `packages/explorer/server/team.test.ts` 652 of 652.
 
 ## Known Gaps
