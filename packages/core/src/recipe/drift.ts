@@ -102,7 +102,11 @@ function ruleStatsOf(store: Store, layer: "main" | "working"): Map<string, StatR
         "SELECT rule_id, matches, nodes, unreadable FROM recipe_rule_stats WHERE repo = ? AND layer = ?",
       )
       .all(store.repo(), l) as StatRow[];
-  let rows = query(layer);
+  // Working-tree counts left by a tree that is clean again say nothing: with no file in the layer, main's apply.
+  const dirty =
+    layer === "working" &&
+    store.db.prepare("SELECT 1 FROM files WHERE layer = 'working' LIMIT 1").get() !== undefined;
+  let rows = dirty || layer === "main" ? query(layer) : [];
   if (rows.length === 0 && layer === "working") rows = query("main");
   return new Map(rows.map((r) => [r.rule_id, r]));
 }

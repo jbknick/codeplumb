@@ -66,7 +66,7 @@ export function adoptIntoLock(
       origin: "human",
       drafted: {},
       review: { by: "human", independent: false, sampled: 0, correct: 0 },
-      evidence: { sha, matches: g.matches, nodes: { ...g.nodes } },
+      evidence: { sha, matches: g.matches - g.inTests, nodes: { ...g.nodes } },
     };
   }
   const sorted: RecipeLock["rules"] = {};
@@ -253,7 +253,7 @@ function lockEntry(
       sampled: num(review?.sampled),
       correct: num(review?.correct),
     },
-    evidence: { sha, matches: num(gate?.matches), nodes },
+    evidence: { sha, matches: Math.max(num(gate?.matches) - num(gate?.inTests), 0), nodes },
   };
 }
 

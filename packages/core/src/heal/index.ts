@@ -8,7 +8,7 @@ import { loadConfig } from "../config/index.js";
 import { isIndexable } from "../discover/index.js";
 import { rebuildSimilarEdges } from "../dup/index.js";
 import { fileId } from "../ids.js";
-import { indexRepo } from "../indexer.js";
+import { indexRepo, pendingAdapterFiles } from "../indexer.js";
 import { isManifestPath } from "../lang/index.js";
 import { reattachOverlay } from "../overlay/reattach.js";
 import { type CodePlumbPaths, pathsForRepo } from "../paths/index.js";
@@ -468,18 +468,25 @@ async function refreshWorkingRepo(
       }
     }
     // Rows for files git no longer lists: the tree matches HEAD there again, unless the row only
-    // carries re-resolved edges for an unchanged file.
+    // carries re-resolved edges for an unchanged file, which stays while anything else is changed.
     for (const w of working.values()) {
       if (dirty.has(w.path)) continue;
       const m = main.get(w.id);
       const edgeOnly = !w.deleted && m !== undefined && m.deleted === 0 && m.content_hash === w.content_hash;
-      if (edgeOnly) continue;
+      if (edgeOnly) {
+        // Edges are re-resolved because some other file changed. With no change left in the tree, main's are right.
+        if (dirty.size === 0) store.clearWorking(w.id);
+        continue;
+      }
       store.clearWorking(w.id);
       // Fixes importers' edges below; a file that is gone on both sides has nothing to index.
       if (isIndexable(w.path, config) && (m !== undefined || diskHash(root, w.path) !== undefined)) {
         targets.add(w.path);
       }
     }
+
+    // Files an edit hook indexed without running the adapters over the repo.
+    for (const p of pendingAdapterFiles(store, paths.repo)) targets.add(p);
 
     if (targets.size > 0) {
       await indexRepo(paths, { layer: "working", files: [...targets], store });
@@ -576,5 +583,6 @@ export function staleFiles(workspacePaths: CodePlumbPaths, store: Store, repo?: 
     const edgeOnly = !w.deleted && m !== undefined && m.deleted === 0 && m.content_hash === w.content_hash;
     if (!edgeOnly) out.add(w.path);
   }
+  for (const p of pendingAdapterFiles(store, paths.repo)) out.add(p);
   return { files: [...out].sort(), head };
 }

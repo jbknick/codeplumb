@@ -15,6 +15,7 @@ import {
   serializeLock,
   shellHash,
 } from "./lock.js";
+import { adoptRecipe } from "./promote.js";
 import { makeRepo, pathsFor, type TestRepo } from "./testkit.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -113,6 +114,29 @@ describe("recipe drift: the scripted-edit table over fixtures/recipe-drift", () 
     expect(pairs(d)).toEqual(["-:uncovered_sites"]);
     expect(d[0]?.sites).toBe(3);
     expect(d[0]?.examples).toEqual(["src/app.ts:10", "src/app.ts:11", "src/app.ts:12"]);
+  });
+
+  it("a rule approved while test files hold most of its matches: none (the index never reads them)", async () => {
+    const env = await setup();
+    const calls = Array.from({ length: 20 }, (_, i) => `app.get("/t${i}", h);\n`).join("");
+    await commit(env, {
+      "src/app.test.ts": `import { Hono } from "hono";\nconst app = new Hono();\nconst h = () => null;\n${calls}`,
+      ".codeplumb/recipe.lock.json": null,
+    });
+    const adopted = await adoptRecipe(env.paths);
+    expect(adopted.adopted.length).toBeGreaterThan(0);
+    await commit(env, { "src/extra.ts": "export const extra = 1;\n" });
+    expect(drift(env).filter((d) => d.reason === "match_drop")).toEqual([]);
+  });
+
+  it("counts a clean working tree left behind: none", async () => {
+    const env = await setup();
+    withStore(env, (store) =>
+      store.replaceRuleStats("working", store.repo(), [
+        { ruleId: "hono-middleware", matches: 0, nodes: 0, unreadable: 0 },
+      ]),
+    );
+    expect(withStore(env, (store) => recipeDrift(store, env.paths, "working"))).toEqual([]);
   });
 
   it("every site of one rule deleted: match_drop", async () => {

@@ -23,11 +23,11 @@ export const HELPER_NAMES = [
 export type HelperName = (typeof HELPER_NAMES)[number];
 
 /** File-system routing conventions `fs-routes` knows. */
-export const FS_CONVENTIONS = ["tanstack-router", "next-app-router"] as const;
+export const FS_CONVENTIONS = ["tanstack-router", "next-app-router", "next-pages-api"] as const;
 export type FsConvention = (typeof FS_CONVENTIONS)[number];
-/** `fileRoute` runs the TanStack Router mapping only; `fileEndpoint` runs the Next app-router mapping only. */
+/** `fileRoute` runs the TanStack Router mapping only; `fileEndpoint` runs the two Next.js ones only. */
 export const FILE_ROUTE_CONVENTIONS = ["tanstack-router"] as const;
-export const FILE_ENDPOINT_CONVENTIONS = ["next-app-router"] as const;
+export const FILE_ENDPOINT_CONVENTIONS = ["next-app-router", "next-pages-api"] as const;
 
 /**
  * Limits on what a recipe may ask the indexer to do (a recipe is untrusted input, spec section 5). The regular
@@ -188,14 +188,20 @@ export const EmitSchema = z.discriminatedUnion("kind", [
   }),
   /**
    * An endpoint whose URL comes from the file's place in the routes folder, named by `convention`. `method` is the
-   * capture of the exported handler's name; the handler is that export.
+   * capture of the exported handler's name; the handler is that export. With `next-pages-api` the handler is the
+   * file's default export; `method` may be left out there (the handler answers every method: `ALL`).
    */
-  z.strictObject({
-    kind: z.literal("fileEndpoint"),
-    convention: z.enum(FILE_ENDPOINT_CONVENTIONS),
-    method: capture,
-    data: emitData,
-  }),
+  z
+    .strictObject({
+      kind: z.literal("fileEndpoint"),
+      convention: z.enum(FILE_ENDPOINT_CONVENTIONS),
+      method: capture.optional(),
+      data: emitData,
+    })
+    .refine(
+      (e) => e.method !== undefined || e.convention === "next-pages-api",
+      "next-app-router needs method",
+    ),
   /**
    * A table (a collection counts as a table). `name` is the first capture that reads as text; one that cannot be read
    * makes a table named `{<expression>}` with `data.reason`. `model` is the name the code uses for the table (an

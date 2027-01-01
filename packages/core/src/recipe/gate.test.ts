@@ -413,6 +413,77 @@ describe("recipe gate: emits per rule id", () => {
     expect(only(rep, "first").emits).toBe(1);
     expect(only(rep, "second").emits).toBe(1);
   });
+
+  it("yield: one edge that stands for many matches counts each of them, and no other match", async () => {
+    const repo = await makeRepo({
+      ...files,
+      "a.ts": "foo.x(1);\nfoo.x(2);\nfoo.x(3);\nfoo.x(4);\nfoo.x(5);\n",
+    });
+    const text = JSON.stringify({
+      version: 1,
+      helpers: [],
+      rules: [{ ...NEVER, id: "first", rule: { pattern: "$A.x($B)" } }],
+    });
+    const graph = (at: string[]) => async (): Promise<GateGraph> => ({
+      nodes: [],
+      edges: [{ key: "e", kind: "read", rules: ["first"], at }],
+    });
+    const run = async (at: string[]) =>
+      only(await runGate(pathsFor(repo.dir), text, human, { graph: graph(at) }), "first");
+    const good = await run(["a.ts:1", "a.ts:2", "a.ts:3"]);
+    expect(good.emits).toBe(1);
+    expect(good.failed).not.toContain("yield");
+    expect((await run(["a.ts:1", "a.ts:2", "b.ts:3"])).failed).toContain("yield");
+  });
+
+  it("yield: matches in test files are not held against a rule, but cannot pass it alone", async () => {
+    const calls = "foo.x(1);\nfoo.x(2);\nfoo.x(3);\n";
+    const text = JSON.stringify({
+      version: 1,
+      helpers: [],
+      rules: [{ ...NEVER, id: "first", rule: { pattern: "$A.x($B)" } }],
+    });
+    const graph = (at: string[]) => async (): Promise<GateGraph> => ({
+      nodes: [],
+      edges: at.length > 0 ? [{ key: "e", kind: "read", rules: ["first"], at }] : [],
+    });
+    const repo = await makeRepo({ ...files, "a.ts": "foo.x(1);\n", "a.test.ts": calls });
+    const run = async (at: string[]) =>
+      only(await runGate(pathsFor(repo.dir), text, human, { graph: graph(at) }), "first");
+    const good = await run(["a.ts:1"]);
+    expect(good.matches).toBe(4);
+    expect(good.failed).not.toContain("yield");
+    expect((await run([])).failed).toContain("yield");
+  });
+
+  it("yield: a Next.js route file's endpoints are credited to their rule", async () => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "web", dependencies: { next: "15.0.0" } }),
+      "app/api/a/route.ts": "export async function GET() {\n  return new Response();\n}\n",
+      "app/api/b/route.ts": "export async function POST() {\n  return new Response();\n}\n",
+    });
+    const text = JSON.stringify({
+      version: 1,
+      helpers: [],
+      rules: [
+        {
+          id: "next-route",
+          language: "typescript",
+          files: ["**/route.ts"],
+          rule: { pattern: "export async function $M($$$A) { $$$B }" },
+          emit: { kind: "fileEndpoint", convention: "next-app-router", method: "$M" },
+          examples: {
+            match: ["export async function GET() { return 1; }"],
+            noMatch: ["async function GET() { return 1; }"],
+          },
+        },
+      ],
+    });
+    const r = only(await runGate(pathsFor(repo.dir), text, human), "next-route");
+    expect(r.matches).toBe(2);
+    expect(r.nodes.endpoint).toBe(2);
+    expect(r.failed).not.toContain("yield");
+  });
 });
 
 describe("GATE_FIX", () => {

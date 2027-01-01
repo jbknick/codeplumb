@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { WorkspaceRecord } from "../../types.js";
 import {
   mapNextAppRoute,
+  mapNextPagesApi,
   mapRouteFile,
   parentRouteId,
   routesDirectoryFor,
@@ -166,6 +167,30 @@ describe("routesDirectoryFor", () => {
       "vite.config.ts": 'x({ routesDirectory: "src/b" })',
     });
     expect(routesDirectoryFor(root, ws("."))).toBe("src/a");
+  });
+});
+
+describe("mapNextPagesApi (pages/api file -> endpoint path)", () => {
+  it.each([
+    ["pages/api/index.ts", "/api"],
+    ["pages/api/health.ts", "/api/health"],
+    ["src/pages/api/scores/index.ts", "/api/scores"],
+    ["src/pages/api/scores/[scoreId].ts", "/api/scores/:scoreId"],
+    ["pages/api/auth/[...nextauth].js", "/api/auth/*nextauth"],
+    ["pages/api/[[...all]].ts", "/api/*all?"],
+  ])("%s", (file, url) => {
+    expect(mapNextPagesApi(file)).toBe(url);
+  });
+
+  it("is no API route for a page, a declaration file or a file outside pages/", () => {
+    for (const f of [
+      "pages/index.tsx",
+      "pages/apiary.ts",
+      "pages/api/x.d.ts",
+      "lib/pages/api/x.ts",
+      "pages/api/x.json",
+    ])
+      expect(mapNextPagesApi(f)).toBeNull();
   });
 });
 

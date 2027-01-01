@@ -1,8 +1,9 @@
-import { type Dirent, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import picomatch from "picomatch";
 import { fileId as makeFileId, workspaceId } from "../../ids.js";
 import type { EdgeRecord, WorkspaceRecord } from "../../types.js";
+import { dirEntries } from "../../workspace/dirs.js";
 import type { WorkspaceDetectionConfig } from "../../workspace/index.js";
 import { readConfig } from "./config.js";
 import { grammarAvailable, warnSkipped } from "./grammar.js";
@@ -62,7 +63,7 @@ interface Place {
 function filesOf(rule: ManifestRule, abs: string): string[] {
   let names: string[];
   try {
-    names = readdirSync(abs, { withFileTypes: true })
+    names = dirEntries(abs)
       .filter((e) => !e.isDirectory())
       .map((e) => e.name)
       .sort(cmp);
@@ -209,7 +210,7 @@ function manifestDirs(pack: LanguagePack, root: string): string[] {
   const walk = (rel: string): void => {
     let entries: Dirent[];
     try {
-      entries = readdirSync(rel === "." ? root : join(root, rel), { withFileTypes: true });
+      entries = dirEntries(rel === "." ? root : join(root, rel));
     } catch {
       return;
     }
@@ -230,7 +231,7 @@ function hasMain(pack: LanguagePack, root: string, dir: string, nested: Readonly
   const walk = (rel: string): boolean => {
     let entries: Dirent[];
     try {
-      entries = readdirSync(rel === "." ? root : join(root, rel), { withFileTypes: true });
+      entries = dirEntries(rel === "." ? root : join(root, rel));
     } catch {
       return false;
     }

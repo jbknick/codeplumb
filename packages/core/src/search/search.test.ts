@@ -255,3 +255,14 @@ describe("usageSummary", () => {
     ]);
   });
 });
+
+describe("a query written as a sentence", () => {
+  it("does not ask a name to hold the articles of the sentence", () => {
+    put(file("src/monitor/internal.ts"), [sym("src/monitor/internal.ts", "getMonitorInWorkspace")]);
+    put(file("src/assertions.test.ts"), [sym("src/assertions.test.ts", "getMonitorInWorkspaceAssertions")]);
+    const names = (q: string) => ftsSearch(store, q).map((h) => h.name);
+    expect(names("get a monitor in the workspace")).toContain("getMonitorInWorkspace");
+    // Only articles: they are all there is to search for.
+    expect(names("a")).toEqual(["getMonitorInWorkspaceAssertions"]);
+  });
+});

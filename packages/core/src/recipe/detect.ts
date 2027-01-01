@@ -132,9 +132,7 @@ function uncoveredSites(
     workspace: workspaceOf(pathOfFileId(r.file_id), wsOfFile.get(r.file_id), workspaces),
   }));
   const nodes: AdapterNodeRecord[] = store.mainAdapterNodes();
-  const edges: EdgeRecord[] = store
-    .mainEdges()
-    .filter((e) => e.kind === "reads" || e.kind === "writes" || e.kind === "requests");
+  const edges: EdgeRecord[] = store.mainEdges(["reads", "writes", "requests"]);
   const covered = coveredSites(all, nodes, edges);
   // A request site a kept template rule covers is covered while the rule waits for review: the same file, and a line the
   // rule's call is on within the site's lines, as an edge of an approved rule would cover it. A rule that is no longer

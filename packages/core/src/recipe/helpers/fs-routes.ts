@@ -160,15 +160,62 @@ export function mapNextAppRoute(rel: string): string | null {
   for (const seg of parts.slice(1)) {
     if (seg.startsWith("_") || /^\(\.+\)/.test(seg)) return null;
     if (/^\(.*\)$/.test(seg) || seg.startsWith("@")) continue;
-    const opt = /^\[\[\.\.\.([^\]]+)\]\]$/.exec(seg);
-    const rest = /^\[\.\.\.([^\]]+)\]$/.exec(seg);
-    const param = /^\[([^\]]+)\]$/.exec(seg);
-    if (opt) url.push(`*${opt[1]}?`);
-    else if (rest) url.push(`*${rest[1]}`);
-    else if (param) url.push(`:${param[1]}`);
-    else url.push(seg);
+    url.push(nextSegment(seg));
   }
   return `/${url.join("/")}`;
+}
+
+function nextSegment(seg: string): string {
+  const opt = /^\[\[\.\.\.([^\]]+)\]\]$/.exec(seg);
+  const rest = /^\[\.\.\.([^\]]+)\]$/.exec(seg);
+  const param = /^\[([^\]]+)\]$/.exec(seg);
+  if (opt) return `*${opt[1]}?`;
+  if (rest) return `*${rest[1]}`;
+  return param ? `:${param[1]}` : seg;
+}
+
+/**
+ * URL of a Next.js API route of the pages router (`pages/api/**` or `src/pages/api/**`), in the same path form: the
+ * file name is the last segment and `index` stands for its folder. Null for any other file.
+ */
+export function mapNextPagesApi(rel: string): string | null {
+  if (!ROUTE_EXT_RE.test(rel) || rel.endsWith(".d.ts")) return null;
+  const parts = rel.replace(ROUTE_EXT_RE, "").split("/");
+  if (parts[0] === "src") parts.shift();
+  if (parts.shift() !== "pages" || parts[0] !== "api") return null;
+  if (parts[parts.length - 1] === "index") parts.pop();
+  return `/${parts.map(nextSegment).join("/")}`;
+}
+
+/**
+ * The URL of a file under a Next.js convention. The app is the nearest folder above the file that has a
+ * `package.json`, so an app the repository does not list as a workspace is read too, and then the workspace.
+ */
+export function nextEndpointPath(
+  root: string,
+  wsDir: string,
+  filePath: string,
+  convention: "next-app-router" | "next-pages-api",
+  hasPackage: Map<string, boolean>,
+): string | null {
+  const map = convention === "next-pages-api" ? mapNextPagesApi : mapNextAppRoute;
+  const base = wsDir === "." ? "" : `${wsDir}/`;
+  for (
+    let dir = path.posix.dirname(filePath);
+    dir.startsWith(base) && dir !== ".";
+    dir = path.posix.dirname(dir)
+  ) {
+    let has = hasPackage.get(dir);
+    if (has === undefined) {
+      has = fs.existsSync(path.join(root, dir, "package.json"));
+      hasPackage.set(dir, has);
+    }
+    if (!has) continue;
+    const url = map(filePath.slice(dir.length + 1));
+    if (url !== null) return url;
+    break;
+  }
+  return map(filePath.slice(base.length));
 }
 
 // ---------------------------------------------------------------------------------------------------------

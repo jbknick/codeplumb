@@ -304,6 +304,34 @@ describe("running clj-kondo", () => {
     expect(loud.kind === "failed" && loud.reason).toContain("output over");
   });
 
+  it("analyzes a repo whose output is over the cap in parts, each file once", async () => {
+    const root = tmp("codeplumb-kondo-parts-");
+    for (const f of ["src/a/one.clj", "src/a/two.cljs", "src/b.cljc", "test/t.clj"]) {
+      mkdirSync(dirname(join(root, f)), { recursive: true });
+      writeFileSync(join(root, f), "");
+    }
+    // One usage of about 120 bytes per file under the paths before `--parallel`.
+    const bin = fake(
+      `printf '{"analysis":{"var-usages":['\nsep=""\nshift\nwhile [ "$1" != "--parallel" ]; do\n  for f in $(find "$1" -type f | sort); do printf '%s{"from":"n","to":"m","name":"f","filename":"%s","row":1,"pad":"%060d"}' "$sep" "$f" 0; sep=","; done\n  shift\ndone\necho ']}}'`,
+    );
+    const run = (maxOutputBytes: number) =>
+      runKondo({
+        root,
+        paths: ["src", "src/a", "test"],
+        env: { CODEPLUMB_SCIP_CLOJURE: bin, PATH: process.env.PATH },
+        maxOutputBytes,
+      });
+    const parts = await run(200);
+    if (parts.kind !== "ok") throw new Error(JSON.stringify(parts));
+    expect(parts.analysis.varUsages.map((u) => u.filename).sort()).toEqual([
+      "src/a/one.clj",
+      "src/a/two.cljs",
+      "src/b.cljc",
+      "test/t.clj",
+    ]);
+    expect(await run(50)).toEqual({ kind: "failed", reason: "output over 50 bytes" });
+  });
+
   it("round-trips the cache and ignores a damaged one", () => {
     const data = tmp("codeplumb-kondo-cache-");
     const analysis = parseKondoOutput(readFileSync(recorded, "utf8"));

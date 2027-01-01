@@ -812,7 +812,7 @@ export function probeTextFile(fileId: string, wsId: string, path: string, text: 
 }
 
 const SKIP_EXT =
-  /\.(?:png|jpe?g|gif|webp|ico|svg|pdf|zip|gz|tgz|woff2?|ttf|eot|mp[34]|wasm|lock|lockb|map|min\.js|json|md|css|scss|less|snap|log|csv|tsv|txt)$/i;
+  /\.(?:png|jpe?g|gif|webp|ico|svg|pdf|zip|gz|tgz|woff2?|ttf|eot|mp[34]|wasm|lock|lockb|map|min\.js|json|md|mdx|markdown|css|scss|less|snap|log|csv|tsv|txt)$/i;
 
 /**
  * Tracked and untracked-but-not-ignored text files that are not source files, in path order, under the text-rule file

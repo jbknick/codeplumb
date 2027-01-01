@@ -12,7 +12,8 @@ import { chainName, isNode, type Node, nodeArray, unwrap, visit } from "../../pa
 
 /**
  * Helper `const-strings`: a path argument that is an identifier reads the `const` string it names, also when the
- * constant is imported from another file. A path is a list of pieces; a piece is text, or a constant to read once
+ * constant is imported from another file, and `Enum.Member` reads the text a TypeScript `enum` gives that member. A path
+ * is a list of pieces; a piece is text, or a constant to read once
  * every file is known (`sym` names where an import points). A piece nobody can read is written `{name}` (spec
  * section 9) and the site gets a `reason`.
  */
@@ -30,15 +31,19 @@ export interface PathContext {
   consts: Map<string, string>;
   /** Names of the parameters of the functions around the site. */
   params: ReadonlySet<string>;
+  /** Any read file, so the members of an imported enum can be found. */
+  fileOf: (fileId: string) => AdapterFileContext | undefined;
 }
 
 export const pathContext = (
   ctx: AdapterFileContext,
-  params: ReadonlySet<string> = new Set(),
+  params: ReadonlySet<string>,
+  fileOf: PathContext["fileOf"],
 ): PathContext => ({
   ctx,
   consts: stringConstants(ctx.program()),
   params,
+  fileOf,
 });
 
 const bindingCache = new WeakMap<Node[], Map<string, number>>();
@@ -110,6 +115,52 @@ function constRef(pc: PathContext, name: string): PathPart | null {
   return program && bindingCounts(program).has(name) ? { name, sym, rebound: true } : { name, sym };
 }
 
+const enumCache = new WeakMap<Node[], Map<string, Map<string, string>>>();
+
+/** The members with a string value of each top-level `enum` of a program (exported or not), by enum name. */
+function stringEnums(program: Node[] | null): Map<string, Map<string, string>> {
+  if (!program) return new Map();
+  const hit = enumCache.get(program);
+  if (hit) return hit;
+  const out = new Map<string, Map<string, string>>();
+  for (const st of program) {
+    const decl = st.type === "ExportNamedDeclaration" ? unwrap(st.declaration) : st;
+    if (!isNode(decl) || decl.type !== "TSEnumDeclaration" || !isNode(decl.id)) continue;
+    // Declarations of one name merge into one enum.
+    const members = out.get(decl.id.name as string) ?? new Map<string, string>();
+    for (const m of nodeArray((decl.body as { members?: unknown } | undefined)?.members)) {
+      const id = unwrap(m.id);
+      const value = stringValue(m.initializer);
+      const name = isNode(id) ? (id.name ?? id.value) : undefined;
+      if (typeof name === "string" && value !== null) members.set(name, value);
+    }
+    out.set(decl.id.name as string, members);
+  }
+  enumCache.set(program, out);
+  return out;
+}
+
+/** The text of `Enum.Member`, for an enum of this file or an imported one; null for any other member expression. */
+function enumRef(pc: PathContext, e: Node): PathPart | null {
+  if (e.type !== "MemberExpression" || e.computed === true) return null;
+  const obj = unwrap(e.object);
+  const prop = unwrap(e.property);
+  if (!isNode(obj) || obj.type !== "Identifier" || !isNode(prop) || prop.type !== "Identifier") return null;
+  const name = obj.name as string;
+  const member = prop.name as string;
+  const program = pc.ctx.program();
+  // A parameter or a binding of the same name may be what the use means.
+  if (pc.params.has(name) || (program && bindingCounts(program).has(name))) return null;
+  let members = stringEnums(program).get(name);
+  if (!members && pc.ctx.parsed?.imports.some((i) => i.local === name)) {
+    const sym = symbolForName(pc.ctx.parsed, pc.ctx.fileId, name, pc.ctx.resolver);
+    const home = sym ? pc.fileOf(fileIdOfSymId(sym) ?? "") : undefined;
+    members = home ? stringEnums(home.program()).get(nameOfSymId(sym as string) ?? "") : undefined;
+  }
+  // A member without a string value (a number, a computed one) is a path we cannot read.
+  return members ? (members.get(member) ?? { name: `${name}.${member}` }) : null;
+}
+
 /** The path an expression stands for; null when it is not a path (a handler, a number). `more`: other arguments follow. */
 export function pathOf(pc: PathContext, arg: unknown, more: boolean): PathExpr | null {
   const v = unwrap(arg);
@@ -125,7 +176,7 @@ export function pathOf(pc: PathContext, arg: unknown, more: boolean): PathExpr |
       if (typeof cooked === "string" && cooked) out.push(cooked);
       const e = unwrap(es[i]);
       if (!isNode(e)) return;
-      const ref = e.type === "Identifier" ? constRef(pc, e.name as string) : null;
+      const ref = e.type === "Identifier" ? constRef(pc, e.name as string) : enumRef(pc, e);
       out.push(ref ?? { name: chainName(e) ?? "expr", ...paramFlag(pc, e), ...envFlag(pc, e) });
     });
     return out;
@@ -138,7 +189,8 @@ export function pathOf(pc: PathContext, arg: unknown, more: boolean): PathExpr |
     const sym = symbolForName(pc.ctx.parsed, pc.ctx.fileId, name, pc.ctx.resolver);
     if (more && !sym) return [{ name, ...paramFlag(pc, v) }];
   }
-  return null;
+  const member = enumRef(pc, v);
+  return member === null ? null : [member];
 }
 
 const envFlag = (pc: PathContext, e: unknown): { env?: true } =>

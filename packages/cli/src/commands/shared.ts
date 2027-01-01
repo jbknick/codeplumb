@@ -35,9 +35,11 @@ export function fail(err: unknown): number {
 }
 
 /** `, 3 of 4 shards` for a language that ran several shards; nothing for one (the line is unchanged). */
-function shardNote(p: { shards?: { ok: number; failed: number } }): string {
+function shardNote(p: { shards?: { ok: number; failed: number }; skipped?: number }): string {
   const total = (p.shards?.ok ?? 0) + (p.shards?.failed ?? 0);
-  return p.shards && total > 1 ? `, ${p.shards.ok} of ${total} shards` : "";
+  return p.shards && total > 1
+    ? `, ${p.shards.ok} of ${total} shards${p.skipped ? `, ${p.skipped} left out` : ""}`
+    : "";
 }
 
 const inferredEdges = (n: number): string => `${n} inferred edge${n === 1 ? "" : "s"}`;

@@ -106,6 +106,72 @@ describe("buildTestCommands", () => {
   });
 });
 
+describe("buildTestCommands in a monorepo whose root names no runner", () => {
+  const files = {
+    "package.json": JSON.stringify({ name: "mono", scripts: { test: "turbo test" } }),
+    "server/package.json": JSON.stringify({
+      scripts: { test: "vitest --config test/vitest.config.mjs" },
+      devDependencies: { vitest: "5" },
+    }),
+    "server/src/a.spec.ts": 'import { it } from "vitest";\n',
+    "web/package.json": JSON.stringify({ devDependencies: { vitest: "5", "@playwright/test": "1" } }),
+    "web/src/b.test.ts": 'import { it } from "vitest";\n',
+    "web/e2e/c.spec.ts": 'import { test } from "@playwright/test";\n',
+    "e2e/package.json": JSON.stringify({ devDependencies: { "@playwright/test": "1" } }),
+    "e2e/d.spec.ts": 'import { test } from "./fixtures";\n',
+    "tools/e.test.js": "",
+  };
+  const tests = [
+    "server/src/a.spec.ts",
+    "web/src/b.test.ts",
+    "web/e2e/c.spec.ts",
+    "e2e/d.spec.ts",
+    "tools/e.test.js",
+  ];
+
+  it("runs each file with the runner of its package, in that package's folder", () => {
+    const { dir } = makeMonorepo(files);
+    expect(buildTestCommands(dir, tests, "targeted").map((c) => c.command)).toEqual([
+      "node --test 'tools/e.test.js'",
+      "(cd 'e2e' && npx playwright test 'd.spec.ts')",
+      "(cd 'server' && npx vitest run --config 'test/vitest.config.mjs' 'src/a.spec.ts')",
+      "(cd 'web' && npx playwright test 'e2e/c.spec.ts')",
+      "(cd 'web' && npx vitest run 'src/b.test.ts')",
+    ]);
+  });
+
+  it("reads the test script of a package with neither Vitest nor Jest, and never invents a runner", () => {
+    const pkg = (test: string, deps = {}) => JSON.stringify({ scripts: { test }, devDependencies: deps });
+    // The root has no package.json, like a C# repo with a VS Code extension in a folder.
+    const { dir } = makeMonorepo({
+      "bun/package.json": pkg("bun test"),
+      "bun/a.test.ts": "",
+      "ext/package.json": pkg("yarn run unit-test", { mocha: "11", "@vscode/test-cli": "0" }),
+      "ext/src/b.test.ts": "",
+      "ext/src/c.test.ts": "",
+      "mocha/package.json": pkg("mocha --recursive", { mocha: "11" }),
+      "mocha/d.test.js": "",
+    });
+    const all = ["bun/a.test.ts", "ext/src/b.test.ts", "ext/src/c.test.ts", "mocha/d.test.js"];
+    expect(buildTestCommands(dir, all, "targeted").map((c) => c.command)).toEqual([
+      "(cd 'bun' && bun test 'a.test.ts')",
+      "(cd 'ext' && npm test)",
+      "(cd 'mocha' && npx mocha 'd.test.js')",
+    ]);
+  });
+
+  it("keeps the root runner when the root names one, except for Playwright tests", () => {
+    const { dir } = makeMonorepo({
+      ...files,
+      "package.json": JSON.stringify({ name: "mono", devDependencies: { vitest: "5" } }),
+    });
+    expect(buildTestCommands(dir, tests.slice(0, 3), "targeted").map((c) => c.command)).toEqual([
+      "pnpm vitest run 'server/src/a.spec.ts' 'web/src/b.test.ts'",
+      "(cd 'web' && npx playwright test 'e2e/c.spec.ts')",
+    ]);
+  });
+});
+
 describe("selectTests & auditSelectiveTests", () => {
   const baseFiles = {
     "package.json": JSON.stringify({

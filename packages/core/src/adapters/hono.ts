@@ -744,6 +744,9 @@ class FileReader {
         const child =
           isNode(d) && d.type === "Identifier" ? this.constCalls.get(d.name as string) : undefined;
         if (child) this.facts.constCalls.push({ key: this.key("default"), child, exported: true });
+        // `const route = new Hono(); export default route`: an importer of the default mounts that router.
+        else if (isNode(d) && d.type === "Identifier" && this.topApp(d.name as string))
+          this.facts.aliases.push({ name: this.key("default"), app: this.key(d.name as string) });
         continue;
       }
       if (st.type === "ExportNamedDeclaration") {

@@ -39,6 +39,7 @@ describe("RecipeSchema", () => {
       { kind: "route", id: "$ID", options: "$O", root: false },
       { kind: "fileRoute", convention: "tanstack-router", id: "$ID", options: "$O" },
       { kind: "fileEndpoint", convention: "next-app-router", method: "$M" },
+      { kind: "fileEndpoint", convention: "next-pages-api" },
     ];
     for (const emit of emits) expect(RuleSchema.safeParse({ ...rule, emit }).success).toBe(true);
   });
@@ -114,6 +115,11 @@ describe("RecipeSchema", () => {
         emit: { kind: "fileEndpoint", convention: "tanstack-router", method: "$M" },
       }).success,
     ).toBe(false);
+  });
+
+  it("needs a method for an app-router endpoint", () => {
+    const emit = { kind: "fileEndpoint", convention: "next-app-router" };
+    expect(RuleSchema.safeParse({ ...rule, emit }).success).toBe(false);
   });
 
   it("checks an ast-grep rule's own shape: a non-string pattern and unknown keys fail", () => {

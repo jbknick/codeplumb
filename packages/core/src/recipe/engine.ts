@@ -40,7 +40,7 @@ import {
 } from "./helpers/const-strings.js";
 import {
   composeFileRoutes,
-  mapNextAppRoute,
+  nextEndpointPath,
   ROUTE_ROOT_ID,
   type RouteFact,
   readOptions,
@@ -68,6 +68,7 @@ import {
 import { handlerLabel, isFnNode, parseExpr } from "./helpers/snippet.js";
 import { runFailure, type TextRun } from "./helpers/text-rules.js";
 import type { LoadedRecipe } from "./load.js";
+import { mayMatch } from "./required-words.js";
 import { isTsRule, type Recipe, type RecipeRule } from "./schema.js";
 import type { TimedOutRule } from "./timed-out.js";
 
@@ -235,7 +236,9 @@ export interface FileFacts extends ModelLike {
 
 export function matchFile(file: AdapterFileContext, recipe: LoadedRecipe | null): FileFacts | undefined {
   if (!recipe?.recipe) return undefined;
-  const rules = rulesFor(recipe.recipe, file.ws, file.path, file.workspaces);
+  const rules = rulesFor(recipe.recipe, file.ws, file.path, file.workspaces).filter((r) =>
+    mayMatch(r, file.source),
+  );
   if (rules.length === 0) return undefined;
   const root = rootOf(file);
   if (!root) return undefined;
@@ -289,6 +292,8 @@ interface Analysis {
   decls: Map<string, SgNode[]>;
   /** What `passedAsItself` answered, by function and name: every use of a parameter asks. */
   passed: Map<string, boolean>;
+  /** The router key of every `this.<field>` that holds one, by class and field (`fieldSlot`). */
+  fields: Map<string, string>;
   /** The calls of the file by the text of the callee, read on the first ask. */
   calls?: Map<string, SgNode[]>;
 }
@@ -319,20 +324,20 @@ export const captureNodes = (m: RuleMatch, c: string | undefined): SgNode[] => {
 };
 export const captureNode = (m: RuleMatch, c: string | undefined): SgNode | undefined => captureNodes(m, c)[0];
 
-function pathCtx(model: FileFacts, node: SgNode): PathContext {
-  return pathContext(model.file, parameterNames(node));
+function pathCtx(env: Env, model: FileFacts, node: SgNode): PathContext {
+  return pathContext(model.file, parameterNames(node), env.fileOf);
 }
 
-function pathOfCapture(model: FileFacts, node: SgNode | undefined, more: boolean): PathExpr | null {
+function pathOfCapture(env: Env, model: FileFacts, node: SgNode | undefined, more: boolean): PathExpr | null {
   if (!node) return null;
   const e = parseExpr(node.text());
-  return e ? pathOf(pathCtx(model, node), e, more) : null;
+  return e ? pathOf(pathCtx(env, model, node), e, more) : null;
 }
 
-function pathsOfCapture(model: FileFacts, node: SgNode | undefined): PathExpr[] {
+function pathsOfCapture(env: Env, model: FileFacts, node: SgNode | undefined): PathExpr[] {
   if (!node) return [];
   const e = parseExpr(node.text());
-  return e ? pathsOf(pathCtx(model, node), e) : [];
+  return e ? pathsOf(pathCtx(env, model, node), e) : [];
 }
 
 /** Climbs chain calls whose method returns the same router, to the expression the router is bound to. */
@@ -478,7 +483,13 @@ function constCallsOf(root: SgNode): ConstCalls {
 function analysis(env: Env, model: FileFacts): Analysis {
   const hit = env.analyses.get(model.file.fileId);
   if (hit) return hit;
-  const an: Analysis = { sites: new Map(), declared: new Map(), decls: new Map(), passed: new Map() };
+  const an: Analysis = {
+    sites: new Map(),
+    declared: new Map(),
+    decls: new Map(),
+    passed: new Map(),
+    fields: new Map(),
+  };
   env.analyses.set(model.file.fileId, an);
   const path = model.file.path;
   const exported = exportedAliases(rootOf(model.file));
@@ -501,6 +512,13 @@ function analysis(env: Env, model: FileFacts): Analysis {
           for (const as of exported.get(id.text()) ?? []) env.aliases.set(symKey(path, as), key);
       }
     }
+    if (!key && parent) {
+      const slot = heldByField(parent, top);
+      if (slot) {
+        key = symKey(path, `${slot.name}@${slot.cls.range().start.index}`);
+        an.fields.set(fieldSlot(slot.cls, slot.name), key);
+      }
+    }
     if (!key && kindOf(top) === "class_declaration") {
       const id = top.field("name");
       if (id && (kindOf(id) === "type_identifier" || kindOf(id) === "identifier")) {
@@ -520,7 +538,9 @@ function analysis(env: Env, model: FileFacts): Analysis {
     }
     key ??= symKey(path, `@${top.range().start.index}`);
     const emit = m.rule.emit;
-    const base = emit.base ? (pathOfCapture(model, captureNode(m, emit.base), true) ?? undefined) : undefined;
+    const base = emit.base
+      ? (pathOfCapture(env, model, captureNode(m, emit.base), true) ?? undefined)
+      : undefined;
     const prev = an.sites.get(rk(m.node));
     an.sites.set(rk(m.node), {
       key,
@@ -531,6 +551,58 @@ function analysis(env: Env, model: FileFacts): Analysis {
     });
   }
   return an;
+}
+
+const fieldSlot = (cls: SgNode, name: string): string => `${rk(cls)}.${name}`;
+
+/** The class whose instance `this` is at `node`; null in a plain function, an object's method or outside a class. */
+function classOfThis(node: SgNode): SgNode | null {
+  for (let a = node.parent(); a; a = a.parent()) {
+    const k = kindOf(a);
+    if (k === "class_body") return a.parent();
+    if (k === "function_declaration" || k === "function_expression" || k.startsWith("generator_function"))
+      return null;
+    if (k === "method_definition" && kindOf(a.parent() ?? a) !== "class_body") return null;
+  }
+  return null;
+}
+
+/** The class and field of a `this.<field>`, for the class that `this` is there; null for any other expression. */
+function thisField(node: SgNode): { cls: SgNode; name: string } | null {
+  if (kindOf(node) !== "member_expression") return null;
+  const obj = node.field("object");
+  const name = node.field("property")?.text();
+  if (!obj || kindOf(obj) !== "this" || !name) return null;
+  const cls = classOfThis(node);
+  return cls ? { cls, name } : null;
+}
+
+/**
+ * The class field that holds the router `top`: `app = express()` in the class body, or `this.app = express()` in a
+ * method. Null when the class gives the field a value anywhere else too: which router it holds is then not known.
+ */
+function heldByField(parent: SgNode, top: SgNode): { cls: SgNode; name: string } | null {
+  let slot: { cls: SgNode; name: string } | null = null;
+  const k = kindOf(parent);
+  if (k === "public_field_definition" && rk(parent.field("value") ?? parent) === rk(top)) {
+    const cls = parent.parent()?.parent();
+    const name = parent.field("name")?.text();
+    if (cls && name) slot = { cls, name };
+  } else if (k === "assignment_expression" && rk(parent.field("right") ?? parent) === rk(top)) {
+    const left = parent.field("left");
+    slot = left ? thisField(left) : null;
+  }
+  if (!slot) return null;
+  const { cls, name } = slot;
+  const assigned = cls.findAll({ rule: { kind: "assignment_expression" } }).filter((a) => {
+    const left = a.field("left");
+    const at = left ? thisField(left) : null;
+    return at?.name === name && rk(at.cls) === rk(cls);
+  }).length;
+  const initialized = (cls.field("body")?.children() ?? []).filter(
+    (d) => kindOf(d) === "public_field_definition" && d.field("name")?.text() === name && d.field("value"),
+  ).length;
+  return assigned + initialized === 1 ? slot : null;
 }
 
 interface Receiver {
@@ -601,6 +673,11 @@ function receiver(
       }
     }
     return key ? { key, ref: true, bases, ...(raw ? { raw } : {}) } : null;
+  }
+  if (k === "member_expression") {
+    const held = thisField(n);
+    const key = held ? an.fields.get(fieldSlot(held.cls, held.name)) : undefined;
+    return key ? { key, ref: true, bases } : null;
   }
   if (k === "call_expression" && (calls === "child" || (calls === "env" && env.callReturn))) {
     const key = callReturnKey(
@@ -1019,6 +1096,7 @@ export function applyRecipe(args: {
   const routeFacts: RouteFact[] = [];
   const genericRoutes: { fact: RouteFact; routeId: string }[] = [];
   const scopes = new Map<string, ScopeParam>();
+  const packageDirs = new Map<string, boolean>();
   const fileEndpointNodes: AdapterNode[] = [];
   const fileEndpointEdges: EdgeRecord[] = [];
   const fileEndpointIds = new Map<string, IdAllocator>();
@@ -1091,7 +1169,7 @@ export function applyRecipe(args: {
         if (!p) continue;
         let prefix: PathExpr | null = null;
         if (emit.prefix) {
-          prefix = pathOfCapture(model, captureNode(m, emit.prefix), true);
+          prefix = pathOfCapture(env, model, captureNode(m, emit.prefix), true);
           if (!prefix) continue;
         }
         for (const childNode of childNodes) {
@@ -1145,7 +1223,7 @@ export function applyRecipe(args: {
         let handlers = captureNodes(m, emit.handler);
         const pathNode = captureNode(m, emit.path);
         let paths: PathExpr[] = pathNode
-          ? pathsOfCapture(model, pathNode)
+          ? pathsOfCapture(env, model, pathNode)
           : emit.path === undefined && !emit.pathFromChain
             ? [[]]
             : [];
@@ -1184,20 +1262,34 @@ export function applyRecipe(args: {
         }
       } else if (emit.kind === "fileEndpoint") {
         if (claimed.has(`f${rk(m.node)}`)) continue;
-        const wsDir = model.file.ws.dir;
-        const rel = wsDir === "." ? model.file.path : model.file.path.slice(wsDir.length + 1);
-        const urlPath = mapNextAppRoute(rel);
-        const methodNode = captureNode(m, emit.method);
-        if (urlPath === null || !methodNode) continue;
-        const method = methodNode.text().toUpperCase();
-        if (!/^[A-Z]+$/.test(method)) continue;
-        claimed.add(`f${rk(m.node)}`);
-        const sym = symbolForName(
-          model.file.parsed,
-          model.file.fileId,
-          methodNode.text(),
-          model.file.resolver,
+        const urlPath = nextEndpointPath(
+          args.root,
+          model.file.ws.dir,
+          model.file.path,
+          emit.convention,
+          packageDirs,
         );
+        const methodNode = captureNode(m, emit.method);
+        if (urlPath === null || (emit.method !== undefined && !methodNode)) continue;
+        const method = methodNode
+          ? methodNode
+              .text()
+              .replace(/^["']|["']$/g, "")
+              .toUpperCase()
+          : "ALL";
+        if (!/^[A-Z]+$/.test(method)) continue;
+        // A pages API file has one handler, its default export; an app-router file exports one per method.
+        const pagesApi = emit.convention === "next-pages-api";
+        const handler = pagesApi
+          ? model.file.parsed?.exports.find((e) => e.exported === "default")?.local
+          : methodNode?.text();
+        if (handler === undefined) continue;
+        claimed.add(`f${rk(m.node)}`);
+        const sym = pagesApi
+          ? model.file.resolver.resolveSymbol(model.file.fileId, "default")
+          : (symbolForName(model.file.parsed, model.file.fileId, handler, model.file.resolver) ??
+            // `export { handler as GET }`, here or from another file: the export's name is no symbol of its own.
+            model.file.resolver.resolveSymbol(model.file.fileId, handler));
         const ws = model.file.ws.id;
         const label = `${method} ${urlPath}`;
         const take = (fileEndpointIds.get(ws) ??
@@ -1214,10 +1306,11 @@ export function applyRecipe(args: {
             method,
             path: urlPath,
             routePath: urlPath,
-            handler: methodNode.text(),
+            handler,
             file: model.file.path,
             line,
           },
+          rules: [m.rule.id],
         });
         if (sym) {
           fileEndpointEdges.push({
@@ -1228,6 +1321,7 @@ export function applyRecipe(args: {
             count: 1,
             evidence: [`${model.file.path}:${line}`],
             fileId: model.file.fileId,
+            rules: [m.rule.id],
           });
         }
       } else if (emit.kind === "middleware") {
@@ -1238,7 +1332,9 @@ export function applyRecipe(args: {
         if (!recv) continue;
         const handlers = captureNodes(m, emit.handler);
         const pathNode = captureNode(m, emit.path);
-        const path: PathExpr | null = pathNode ? pathOfCapture(model, pathNode, handlers.length > 0) : ["*"];
+        const path: PathExpr | null = pathNode
+          ? pathOfCapture(env, model, pathNode, handlers.length > 0)
+          : ["*"];
         if (!path || handlers.length === 0) continue;
         claimed.add(`w${rk(m.node)}`);
         for (const hn of handlers) {
@@ -1286,7 +1382,7 @@ export function applyRecipe(args: {
         const methods = requestMethodsOf(m, emit.method);
         const pathNode = captureNode(m, emit.path);
         const written: PathExpr[] = (
-          emit.path.startsWith("=") ? [[emit.path.slice(1)]] : pathsOfCapture(model, pathNode)
+          emit.path.startsWith("=") ? [[emit.path.slice(1)]] : pathsOfCapture(env, model, pathNode)
         ).map((p) => resolveConstParts(p, requestRead, args.fileOf));
         let baseDropped = false;
         const paths: PathExpr[] = [];

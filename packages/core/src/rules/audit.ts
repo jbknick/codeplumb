@@ -359,6 +359,8 @@ function collapseSlashes(t: string): string {
 }
 
 const GIT_REF_RE = /^(?:origin|upstream|remotes)\/|^refs\/|^HEAD(?:[~^]|$)/;
+/** A branch named the conventional way (`feat/login-form`); with an extension it is a path. */
+const BRANCH_RE = /^(?:feat|feature|fix|bugfix|hotfix|chore)\/[^/.]+$/;
 const PLACEHOLDER_RE = /(?:^|\/)(?:NN-|XX|YYYY|your-|my-|path\/to\/|foo\/bar(?:\/|$))|\.\.\./;
 const GENERATED_PREFIX_RE = /^(?:node_modules|dist|build|out|\.next|\.turbo|coverage)(?:\/|$)/;
 const DOCKER_REGISTRY_RE = /^(?:ghcr\.io|docker\.io|gcr\.io|quay\.io)\//;
@@ -389,7 +391,7 @@ function refPath(token: string): string | undefined {
   if (t === "" || t.includes("..")) return undefined;
   // Bare extensions like `.d.ts`, `.html`, `.jsx` have no basename or slash.
   if (t.startsWith(".") && !t.includes("/")) return undefined;
-  if (GIT_REF_RE.test(t) || PLACEHOLDER_RE.test(t)) return undefined;
+  if (GIT_REF_RE.test(t) || BRANCH_RE.test(t) || PLACEHOLDER_RE.test(t)) return undefined;
   const ext = /\.([A-Za-z0-9]+)$/.exec(t)?.[1];
   if (!t.includes("/") && !(ext !== undefined && KNOWN_EXT.has(ext.toLowerCase()))) return undefined;
   return collapseSlashes(t);
@@ -411,12 +413,13 @@ function scriptsOf(root: string, fileDir: string): { names: Set<string>; dir: st
   }
 }
 
-function scriptTokens(text: string): string[] {
-  const out: string[] = [];
+/** The scripts a text runs. `bin`: the command also runs the binary of a dependency (`pnpm vitest`, `yarn run tsc`). */
+function scriptTokens(text: string): { name: string; bin: boolean }[] {
+  const out: { name: string; bin: boolean }[] = [];
   for (const m of text.matchAll(/\b(?:pnpm|npm run|yarn run)\s+(run\s+)?([A-Za-z0-9][A-Za-z0-9:_.-]*)/g)) {
     const word = m[2] ?? "";
     if (m[0].startsWith("pnpm") && !m[1] && PNPM_BUILTIN.has(word)) continue;
-    out.push(word);
+    out.push({ name: word, bin: !m[0].startsWith("npm") && !(m[0].startsWith("pnpm") && m[1]) });
   }
   return out;
 }
@@ -427,8 +430,11 @@ function collectPackagesAndDirs(
 ): {
   knownPackages: Set<string>;
   pkgDirs: string[];
+  /** The script names of every package.json of the repo. */
+  scriptNames: Set<string>;
 } {
   const knownPackages = new Set<string>();
+  const scriptNames = new Set<string>();
   const dirSet = new Set<string>();
   for (const f of files) {
     const base = path.posix.basename(f);
@@ -440,6 +446,8 @@ function collectPackagesAndDirs(
       try {
         const pkg = JSON.parse(fs.readFileSync(path.join(root, f), "utf8")) as Record<string, unknown>;
         if (typeof pkg.name === "string" && pkg.name !== "") knownPackages.add(pkg.name);
+        if (pkg.scripts && typeof pkg.scripts === "object")
+          for (const name of Object.keys(pkg.scripts)) scriptNames.add(name);
         for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
           const deps = pkg[field];
           if (deps && typeof deps === "object") {
@@ -451,7 +459,7 @@ function collectPackagesAndDirs(
       }
     }
   }
-  return { knownPackages, pkgDirs: [...dirSet].sort() };
+  return { knownPackages, pkgDirs: [...dirSet].sort(), scriptNames };
 }
 
 function isKnownPackageRef(ref: string, knownPackages: Set<string>): boolean {
@@ -480,9 +488,11 @@ function gitIgnoredSet(root: string, candidates: readonly string[]): Set<string>
 /**
  * Stale references in the candidates: a backticked token with a `/` or a known source or doc extension that is neither
  * a tracked file, an existing file or a directory (resolved against the repo root, the file's directory and its
- * ancestors, or a workspace/package directory), nor a declared package specifier, nor a gitignored/generated path; and a
- * `pnpm <x>` or `npm run <x>` whose script the nearest package.json lacks (a binary in `node_modules/.bin` counts as
- * present). Wildcards, URLs, scoped package names, bare extensions, git refs, placeholders and tokens with spaces are
+ * ancestors, or a workspace/package directory, or naming the end of a tracked path: `demo/cell.tsx`), nor a declared package specifier, nor a gitignored/generated path; and a
+ * `pnpm <x>` or `npm run <x>` whose script no package.json of the repo has (a binary in `node_modules/.bin` counts as
+ * present, and so does a declared dependency of that name after `pnpm` or `yarn run`). Wildcards, URLs, scoped package
+ * names, bare extensions, git refs, conventional branch names, placeholders, tokens with spaces, and a token with no
+ * extension whose first folder does not exist (`tools/list`, `text/plain`) are
  * never flagged. Never throws.
  */
 export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleRef[] {
@@ -494,7 +504,7 @@ export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleR
     basenames.add(path.posix.basename(f));
     for (let d = path.posix.dirname(f); d !== "." && !dirs.has(d); d = path.posix.dirname(d)) dirs.add(d);
   }
-  const { knownPackages, pkgDirs } = collectPackagesAndDirs(root, trackedList);
+  const { knownPackages, pkgDirs, scriptNames } = collectPackagesAndDirs(root, trackedList);
   const exists = (rel: string): boolean => {
     if (files.has(rel) || dirs.has(rel)) return true;
     try {
@@ -504,9 +514,14 @@ export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleR
       return false;
     }
   };
+  /** Every ending, from a folder boundary on, of the tracked files and folders: what a path written from a nested folder names. */
+  const endings = new Set<string>();
+  for (const p of [...files, ...dirs])
+    for (let i = p.indexOf("/"); i >= 0; i = p.indexOf("/", i + 1)) endings.add(p.slice(i + 1));
   const existsAnywhere = (ref: string, fileDir: string): boolean => {
     if (exists(ref)) return true;
     if (!ref.includes("/") && basenames.has(ref)) return true;
+    if (ref.includes("/") && endings.has(ref.replace(/^\.\//, "").replace(/\/$/, ""))) return true;
     let cur = fileDir;
     while (cur !== "." && cur !== "") {
       if (exists(path.posix.join(cur, ref))) return true;
@@ -517,6 +532,14 @@ export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleR
     }
     return false;
   };
+  /** The folders a path is read from: the root, the file's folder and its parents, and the packages. */
+  const hasTop = (ref: string, fileDir: string): boolean => {
+    const top = ref.slice(0, ref.indexOf("/"));
+    if (exists(top)) return true;
+    for (let cur = fileDir; cur !== "." && cur !== ""; cur = path.posix.dirname(cur))
+      if (exists(path.posix.join(cur, top))) return true;
+    return pkgDirs.some((d) => exists(path.posix.join(d, top)));
+  };
   const out: StaleRef[] = [];
   const seen = new Set<string>();
   const push = (ruleId: string, ref: string, kind: StaleRef["kind"]): void => {
@@ -526,7 +549,6 @@ export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleR
     out.push({ ruleId, untrusted_ref: ref.slice(0, 200), kind });
   };
   const missingByRule = new Map<string, string[]>();
-  const allMissing = new Set<string>();
   for (const r of rules) {
     const dir = path.posix.dirname(r.path);
     const list: string[] = [];
@@ -536,22 +558,38 @@ export function staleRefs(root: string, rules: readonly RuleCandidate[]): StaleR
       if (GENERATED_PREFIX_RE.test(ref)) continue;
       if (isKnownPackageRef(ref, knownPackages)) continue;
       if (existsAnywhere(ref, dir)) continue;
+      // `tools/list` (a protocol method) and `text/plain` (a media type) look like folders: with no extension and no
+      // closing slash, a path must at least start in a folder that is there.
+      const bare = !/\.[A-Za-z0-9]+$/.test(ref) && !(m[1] ?? "").endsWith("/");
+      if (bare && ref.includes("/") && !hasTop(ref, dir)) continue;
       list.push(ref);
-      allMissing.add(ref);
     }
     if (list.length > 0) missingByRule.set(r.id, list);
   }
-  const ignored = gitIgnoredSet(root, [...allMissing]);
+  // A path is read from the repo root or from the file's folder; an ignored folder that is not there only matches a
+  // folder pattern (`.cache/`) with its slash.
+  const spellings = (ref: string, dir: string): string[] =>
+    [ref, path.posix.join(dir, ref)].flatMap((p) => [p, `${p}/`]);
+  const ignored = gitIgnoredSet(root, [
+    ...new Set(
+      rules.flatMap((r) =>
+        (missingByRule.get(r.id) ?? []).flatMap((ref) => spellings(ref, path.posix.dirname(r.path))),
+      ),
+    ),
+  ]);
   for (const r of rules) {
     for (const ref of missingByRule.get(r.id) ?? []) {
-      if (!ignored.has(ref)) push(r.id, ref, "path");
+      if (!spellings(ref, path.posix.dirname(r.path)).some((p) => ignored.has(p))) push(r.id, ref, "path");
     }
     const wanted = scriptTokens(r.text);
     if (wanted.length === 0) continue;
     const scripts = scriptsOf(root, path.posix.dirname(r.path));
     if (scripts === undefined) continue;
-    for (const s of wanted) {
-      if (scripts.names.has(s)) continue;
+    for (const { name: s, bin } of wanted) {
+      // A nested instruction file names root scripts, and a root one names scripts of a package (`-w`, `--filter`).
+      if (scripts.names.has(s) || scriptNames.has(s)) continue;
+      // Without an install there is no `.bin` to look in, but the dependency is declared.
+      if (bin && knownPackages.has(s)) continue;
       if (fs.existsSync(path.join(root, scripts.dir, "node_modules", ".bin", s))) continue;
       if (fs.existsSync(path.join(root, "node_modules", ".bin", s))) continue;
       push(r.id, s, "script");

@@ -263,3 +263,34 @@ describe("the stale check takes no optional git locks", () => {
     expect(existsSync(join(root, ".git", "index.lock"))).toBe(false);
   });
 });
+
+describe("working rows of unchanged files", () => {
+  it("are dropped once nothing in the tree is changed", async () => {
+    const { paths, file } = await repoOf(3);
+    const id = `file:${paths.repo}:${file(1)}`;
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const rows = () =>
+      (store.db.prepare("SELECT count(*) AS n FROM files WHERE layer = 'working'").get() as { n: number }).n;
+    try {
+      const f = store.effectiveFile(id);
+      if (!f) throw new Error("missing file");
+      // A row that differs from main's only in its edges, as an older version left behind.
+      store.replaceFile("working", f, store.effectiveSymbols({ fileId: id }), [
+        {
+          src: `sym:${paths.repo}:${file(1)}#alpha1`,
+          dst: `sym:${paths.repo}:${file(1)}#beta1`,
+          kind: "calls",
+          confidence: "high",
+          count: 1,
+          evidence: [],
+          fileId: id,
+        },
+      ]);
+      expect(rows()).toBe(1);
+      await refreshWorking(paths);
+      expect(rows()).toBe(0);
+    } finally {
+      store.close();
+    }
+  });
+});

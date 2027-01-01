@@ -6,6 +6,7 @@ import { goPack } from "../lang/packs/index.js";
 import type { WorkspaceRecord } from "../types.js";
 import { type ExampleResult, findRule, whenApplies } from "./engine.js";
 import type { LoadedRecipe } from "./load.js";
+import { mayMatch } from "./required-words.js";
 import { type GoRecipeRule, isGoRule, type Recipe } from "./schema.js";
 
 /**
@@ -66,7 +67,9 @@ export const goRuleCovers = (rule: GoRecipeRule, path: string): boolean =>
 
 export function matchGoFile(file: AdapterFileContext, recipe: LoadedRecipe | null): GoFacts | undefined {
   if (!recipe?.recipe) return undefined;
-  const rules = goRulesFor(recipe.recipe, file.ws, file.path, file.workspaces);
+  const rules = goRulesFor(recipe.recipe, file.ws, file.path, file.workspaces).filter((r) =>
+    mayMatch(r, file.source),
+  );
   if (rules.length === 0) return undefined;
   const root = goRootOf(file);
   if (!root) return undefined;

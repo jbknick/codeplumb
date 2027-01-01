@@ -14,6 +14,7 @@ CREATE TABLE edges(src TEXT, dst TEXT, kind TEXT, layer TEXT, confidence TEXT, c
   PRIMARY KEY(src, dst, kind, layer));
 CREATE INDEX symbols_file ON symbols(file_id, layer);            -- per-file replace without a table scan
 CREATE INDEX edges_file ON edges(file_id, layer);
+CREATE INDEX edges_dst ON edges(dst, layer);                     -- who imports or calls this, without a table scan
 CREATE TABLE adapter_nodes(id TEXT, layer TEXT CHECK(layer IN ('main','working')), kind TEXT, ws TEXT,
   label TEXT, file_id TEXT, data TEXT, PRIMARY KEY(id, layer));
 CREATE INDEX adapter_nodes_file ON adapter_nodes(file_id, layer);

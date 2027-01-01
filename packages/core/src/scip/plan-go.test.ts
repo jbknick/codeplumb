@@ -199,4 +199,21 @@ describe("planGo", () => {
       });
     });
   });
+
+  it("leaves out the go.mod of a project template, and runs no other pass for it", () => {
+    const { shards } = plan(
+      {
+        "go.mod": "module example.com/a\n",
+        "main.go": "package main\n",
+        "tpl/api/go.mod": "module {{projectName}}/api\n\ngo 1.26\n",
+        "tpl/api/main.go": "package main\n",
+        "tpl/api/x_windows.go": "package main\n",
+      },
+      ["linux"],
+    );
+    expect(shards.filter((s) => s.id.startsWith("tpl")).map((s) => [s.id, s.skip])).toEqual([
+      ["tpl-api", "tpl/api/go.mod is a template: its module path is not a Go module path"],
+    ]);
+    expect(shards.find((s) => s.id === "root")?.skip).toBeUndefined();
+  });
 });

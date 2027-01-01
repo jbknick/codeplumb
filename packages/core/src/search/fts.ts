@@ -35,6 +35,9 @@ const CANDIDATES = 1000;
 const EXPORTED_BOOST = 1.2;
 const EXACT_NAME_BOOST = 2;
 
+/** The articles of a query written as a sentence. Joined by AND they would drop every name without such a word. */
+const ARTICLES = new Set(["a", "an", "the"]);
+
 /** Quotes a token for FTS5. Tokens are already alphanumeric; doubling quotes keeps the function safe regardless. */
 const quote = (t: string): string => `"${t.replaceAll('"', '""')}"*`;
 
@@ -62,12 +65,14 @@ function runMatch(
 
 /**
  * Full-text search over symbol name tokens and file path (M1). `q` is split with `splitIdentifier`; each
- * token becomes a prefix term, joined by AND, falling back to OR when AND finds nothing. Ranked by bm25,
+ * token but an article (unless there are only articles) becomes a prefix term, joined by AND, falling back to OR when AND finds nothing. Ranked by bm25,
  * exported symbols x1.2 and exact (case-insensitive) name matches x2. Higher score is better.
  */
 export function ftsSearch(store: Store, q: string, opts: SearchOptions = {}): SearchHit[] {
   const query = q.trim().slice(0, MAX_QUERY_LEN);
-  const terms = [...new Set(splitIdentifier(query))];
+  const words = [...new Set(splitIdentifier(query))];
+  const content = words.filter((w) => !ARTICLES.has(w));
+  const terms = content.length > 0 ? content : words;
   if (terms.length === 0) return [];
 
   const columns = opts.descriptions ? ALL_COLUMNS : NAME_PATH_COLUMNS;
