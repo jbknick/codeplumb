@@ -165,6 +165,12 @@ function ensureClone(r: CaseRepo): string {
     mkdirSync(join(ossDir(), "case-studies"), { recursive: true });
     // Full history: origin and the rules backtest read it.
     execFileSync("git", ["clone", "--no-checkout", "-q", r.url, dir], { stdio: "inherit" });
+  } else {
+    try {
+      git(dir, "cat-file", "-e", `${r.sha}^{commit}`);
+    } catch {
+      git(dir, "fetch", "-q", "origin");
+    }
   }
   git(dir, "checkout", "-q", "-f", "--detach", r.sha);
   git(dir, "clean", "-fdq");

@@ -20,7 +20,7 @@ const caseRepoSchema = z.strictObject({
   stack: z.array(z.string().regex(/^[^A-Z\s]+$/)).min(1),
   /** `held-out`: no fix was ever tuned on this repo and it has no committed recipe. */
   role: z.enum(["study", "held-out"]),
-  /** Bug-fix commits. `introducedBy` is the labelled cause: commit id prefixes or `pr:<n>` keys. */
+  /** Bug-fix commits. `introducedBy` is the labeled cause: commit id prefixes or `pr:<n>` keys. */
   fixes: z.array(z.strictObject({ sha, introducedBy: z.array(z.string().min(4)).min(1).optional() })),
   recall: z
     .strictObject({
@@ -181,9 +181,11 @@ export function prismaRecall(schemas: string[], tables: number): Recall {
 
 const TEST_PATH =
   /(^|\/)(__tests__|tests?|e2e|spec)\/|[._-](test|spec)\.[a-z]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py)$/;
-export const isTestPath = (p: string): boolean => TEST_PATH.test(p);
+const NON_TEST_PATH =
+  /(^|\/)(__mocks__|mocks?|fixtures?)\/|[._-](mock|mocks|fixture|fixtures|stub|stubs|helper|helpers)\.[a-z]+$/i;
+export const isTestPath = (p: string): boolean => TEST_PATH.test(p) && !NON_TEST_PATH.test(p);
 
-/** A labelled cause matches a lead by commit id prefix or by its `pr:<n>` key. */
+/** A labeled cause matches a lead by commit id prefix or by its `pr:<n>` key. */
 export function originHit(labels: string[], lead: { key?: string; sha?: string } | undefined): boolean {
   if (!lead) return false;
   return labels.some((l) => l === lead.key || (lead.sha?.startsWith(l) ?? false));
@@ -202,7 +204,7 @@ export interface FixResult {
   /** Share of the test files the fix itself changed that the selection holds; null when it changed none. */
   touchedTestsSelected: number | null;
   originTop: string | null;
-  /** Null when the fix has no labelled cause. */
+  /** Null when the fix has no labeled cause. */
   originHit: boolean | null;
 }
 

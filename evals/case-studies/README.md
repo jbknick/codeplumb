@@ -71,7 +71,7 @@ written into this repository.
 | `recall.openapi`          | Operations of the repo's own OpenAPI file that are endpoints in the graph    |
 | `recall.routeFiles`       | Files matching the pattern that declare at least one endpoint                |
 | `recall.prismaSchemas`    | `model` declarations of the matching Prisma schemas against the tables found |
-| `fixes[].introducedBy`    | The labelled cause of a fix (commit id prefixes or `pr:<n>`), for `origin`   |
+| `fixes[].introducedBy`    | The labeled cause of a fix (commit id prefixes or `pr:<n>`), for `origin`    |
 | `labels/<repo>.dups.json` | `{ "<cluster id>": true or false }` for the sampled duplicate groups         |
 
 Test selection needs no label: the test files a fix commit itself changed must be in the selection.
@@ -80,7 +80,7 @@ Test selection needs no label: the test files a fix commit itself changed must b
 the evidence and a confidence. Labels of low confidence, and fixes judged not to be bug fixes, are left out of
 `repos.json`. A lead counts as a hit when it matches any listed cause.
 
-A fix with no `introducedBy` and a repo with no duplicate labels are reported as unlabelled and do not move a score.
+A fix with no `introducedBy` and a repo with no duplicate labels are reported as unlabeled and do not move a score.
 
 ## Rubric
 
@@ -88,7 +88,7 @@ Each area is 1 to 5.
 
 **Precision and recall.** The mean recall over the repo's ground-truth checks: 0.98 or more is 5, 0.90 is 4, 0.75
 is 3, 0.50 is 2, less is 1. With no ground truth the area starts at 3. One point off for each of: a language whose
-precise indexer did not report `ok`; parse errors in more than 1% of files; labelled duplicate precision under 0.90
+precise indexer did not report `ok`; parse errors in more than 1% of files; labeled duplicate precision under 0.90
 (with at least 10 labels).
 
 **Vertical completeness.** `0.4 × endpoints with a handler + 0.6 × endpoints that reach a table`, both as shares of
@@ -107,4 +107,4 @@ earn at most 3. Reported twice: with the committed recipe (V) and with no recipe
 
 **Actionability.** The widest test selection among the repo's fixes, as a share of all tests: 10% or less is 5, 25%
 is 4, 50% is 3, more is 2. At most 2 when a selection misses a test file the fix changed. One point off when a
-selection has no command, and one when fewer than half of the labelled fixes have their cause as the first lead.
+selection has no command, and one when fewer than half of the labeled fixes have their cause as the first lead.

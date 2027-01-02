@@ -116,9 +116,13 @@ describe("case-study scoring", () => {
     expect(prismaRecall(["model A {\n}\nmodel B {\n}\nenum C {\n}"], 5)).toEqual({ found: 2, expected: 2 });
   });
 
-  it("knows test paths and labelled origin leads", () => {
+  it("knows test paths and labeled origin leads", () => {
     expect(["src/a.test.ts", "pkg/__tests__/a.ts", "x/test_a.py", "a_test.go"].every(isTestPath)).toBe(true);
     expect(isTestPath("src/contest.ts")).toBe(false);
+    expect(isTestPath("tests/tinybird.mock.ts")).toBe(false);
+    expect(isTestPath("tests/__mocks__/db.ts")).toBe(false);
+    expect(isTestPath("tests/fixtures/data.ts")).toBe(false);
+    expect(isTestPath("tests/test-helper.ts")).toBe(false);
     expect(originHit(["pr:12"], { key: "pr:12", sha: "abc" })).toBe(true);
     expect(originHit(["abcd"], { key: "commit:abcdef", sha: "abcdef" })).toBe(true);
     expect(originHit(["ffff"], undefined)).toBe(false);
