@@ -54,6 +54,10 @@ written into this repository.
 
 Test selection needs no label: the test files a fix commit itself changed must be in the selection.
 
+`labels/origin.json` records how each `introducedBy` was found: from git history alone, without CodePlumb output, with
+the evidence and a confidence. Labels of low confidence, and fixes judged not to be bug fixes, are left out of
+`repos.json`. A lead counts as a hit when it matches any listed cause.
+
 A fix with no `introducedBy` and a repo with no duplicate labels are reported as unlabelled and do not move a score.
 
 ## Rubric

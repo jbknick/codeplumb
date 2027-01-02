@@ -9,7 +9,8 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "38c8b886dff830df547d1f2c2325c485e93de5d9"
+          "sha": "38c8b886dff830df547d1f2c2325c485e93de5d9",
+          "introducedBy": ["a43c69baac2c", "pr:18602"]
         },
         {
           "sha": "a0b3c4104c1fb9c0078a84827d899e9b81d4837c"
@@ -25,10 +26,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "b7fe063475974a776eeb65035486a800ca2b530a"
+          "sha": "b7fe063475974a776eeb65035486a800ca2b530a",
+          "introducedBy": ["09162d3d1215", "pr:5904"]
         },
         {
-          "sha": "9b9c91f7ffdba57e695eae05e663ef4231b5e120"
+          "sha": "9b9c91f7ffdba57e695eae05e663ef4231b5e120",
+          "introducedBy": ["20d08ede10bf", "pr:7667"]
         }
       ],
       "recall": {
@@ -44,10 +47,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "1a216c591c8156e1bb97207cca24fd45167efb4e"
+          "sha": "1a216c591c8156e1bb97207cca24fd45167efb4e",
+          "introducedBy": ["1d89e7aba24a"]
         },
         {
-          "sha": "56c0072455f3b9d222c0ad66681137c5358b6580"
+          "sha": "56c0072455f3b9d222c0ad66681137c5358b6580",
+          "introducedBy": ["7b26bf2d44fa"]
         }
       ],
       "recall": {
@@ -63,10 +68,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "1af80278910157ec04783552cfeafd2ce017fbad"
+          "sha": "1af80278910157ec04783552cfeafd2ce017fbad",
+          "introducedBy": ["12d8cebd4c9a"]
         },
         {
-          "sha": "b5d70eefb197e074aff219e0d101736918dfbf66"
+          "sha": "b5d70eefb197e074aff219e0d101736918dfbf66",
+          "introducedBy": ["02f1264eeafc", "pr:2006"]
         }
       ],
       "recall": {
@@ -82,10 +89,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "6920e84457eee18b9c9b82f65cec5c2284fdaebf"
+          "sha": "6920e84457eee18b9c9b82f65cec5c2284fdaebf",
+          "introducedBy": ["80a855cdfa5d"]
         },
         {
-          "sha": "f57bb1cf6eeecb35e75f42500c9c85f893ae1b01"
+          "sha": "f57bb1cf6eeecb35e75f42500c9c85f893ae1b01",
+          "introducedBy": ["7d34ece308ff"]
         }
       ]
     },
@@ -110,10 +119,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "bd79aa9afde9abf8c9cf7708b3957dec7e82b991"
+          "sha": "bd79aa9afde9abf8c9cf7708b3957dec7e82b991",
+          "introducedBy": ["f56dc7a25a1e", "pr:32812"]
         },
         {
-          "sha": "23eb00fd768d3fff2414343f16c83be751ddf8bf"
+          "sha": "23eb00fd768d3fff2414343f16c83be751ddf8bf",
+          "introducedBy": ["ac36effb4574", "fb907d707de8", "pr:16234"]
         }
       ],
       "recall": {
@@ -129,7 +140,8 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "c67e432e61312fd4529793dca161edc0e7d43a9c"
+          "sha": "c67e432e61312fd4529793dca161edc0e7d43a9c",
+          "introducedBy": ["e742914aa910", "b3e10ebdb96e", "9d079d1a47ca", "4fa348107964", "pr:4581"]
         },
         {
           "sha": "024b247703de607caf623cf270fee0abd052fdbb"
@@ -149,10 +161,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "aede937791e35d2bb0fb5c66759e3ec23bdcc4ae"
+          "sha": "aede937791e35d2bb0fb5c66759e3ec23bdcc4ae",
+          "introducedBy": ["bc9f3a40b296", "pr:14979"]
         },
         {
-          "sha": "0a322755156a2e454055fc8e20360c0dd89dd0b6"
+          "sha": "0a322755156a2e454055fc8e20360c0dd89dd0b6",
+          "introducedBy": ["ea43e543b4b5", "pr:17740"]
         }
       ],
       "recall": {
@@ -172,7 +186,8 @@
           "sha": "068852d406e3c93645cdc9e3759fcca808526cee"
         },
         {
-          "sha": "41f0cf3f3ce32ca037ed536219d58eb61d0e16bc"
+          "sha": "41f0cf3f3ce32ca037ed536219d58eb61d0e16bc",
+          "introducedBy": ["76e68b1979e0", "pr:1933"]
         }
       ],
       "recall": {
@@ -188,7 +203,8 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "c48c1b383aa0ca9c6dcde1c2f9eb9a827f336e9f"
+          "sha": "c48c1b383aa0ca9c6dcde1c2f9eb9a827f336e9f",
+          "introducedBy": ["ec1af4ad96f3"]
         }
       ]
     },
@@ -210,10 +226,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "49aa92ac273033c689f39d6f117d18cd1091e235"
+          "sha": "49aa92ac273033c689f39d6f117d18cd1091e235",
+          "introducedBy": ["943acec8e42b"]
         },
         {
-          "sha": "d67137b64e7d7b1b0405f943daa4820f221909bd"
+          "sha": "d67137b64e7d7b1b0405f943daa4820f221909bd",
+          "introducedBy": ["e287a14dd812"]
         }
       ],
       "recall": {
@@ -245,7 +263,8 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "78dd0279d924d82fbbe8cc1891613fde5ebde5d6"
+          "sha": "78dd0279d924d82fbbe8cc1891613fde5ebde5d6",
+          "introducedBy": ["b2123e429732", "pr:441"]
         }
       ]
     },
@@ -258,10 +277,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "baab7aa23dd47a6e3364ec63feb66a4da2fb068e"
+          "sha": "baab7aa23dd47a6e3364ec63feb66a4da2fb068e",
+          "introducedBy": ["930b6faf16d0", "pr:4359"]
         },
         {
-          "sha": "a2e9af9e10191a461119ec4ce7fdfc29c20e0cb8"
+          "sha": "a2e9af9e10191a461119ec4ce7fdfc29c20e0cb8",
+          "introducedBy": ["4b955d296204", "pr:7231"]
         }
       ],
       "recall": {
@@ -277,10 +298,12 @@
       "role": "study",
       "fixes": [
         {
-          "sha": "0ab4daccf14c034c864d9ecf8558eb79937e0308"
+          "sha": "0ab4daccf14c034c864d9ecf8558eb79937e0308",
+          "introducedBy": ["797751b4185c", "pr:924"]
         },
         {
-          "sha": "bc6e74554b0d3404e75404547129087eb3e0b2a2"
+          "sha": "bc6e74554b0d3404e75404547129087eb3e0b2a2",
+          "introducedBy": ["a17781dfa67b", "pr:1365"]
         }
       ],
       "recall": {
