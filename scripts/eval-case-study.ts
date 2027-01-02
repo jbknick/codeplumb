@@ -157,7 +157,9 @@ function ensureClone(r: CaseRepo): string {
 }
 
 function dumpOf(a: Args, dir: string, dataDir: string): Dump | null {
-  return json<Dump>(cli(a, dir, dataDir, ["index", "--no-precise", "--dump"]));
+  const d = json<Partial<Dump>>(cli(a, dir, dataDir, ["index", "--no-precise", "--dump"]));
+  // A graph with no framework nodes leaves the key out.
+  return d ? { files: d.files ?? [], edges: d.edges ?? [], adapterNodes: d.adapterNodes ?? [] } : null;
 }
 
 function measureFix(a: Args, dir: string, dataDir: string, fix: CaseRepo["fixes"][number]): FixResult {
@@ -246,24 +248,26 @@ function recallOf(r: CaseRepo, dir: string, dump: Dump, tables: number): RepoRes
   return out;
 }
 
+const emptyResult = (r: CaseRepo): RepoResult => ({
+  name: r.name,
+  role: r.role,
+  files: 0,
+  coldIndexMs: null,
+  peakRssMb: null,
+  parseErrors: null,
+  precise: {},
+  outOfBox: null,
+  withRecipe: null,
+  recipeRules: null,
+  recall: {},
+  fixes: [],
+  hookMs: null,
+  duplicates: null,
+  errors: [],
+});
+
 function runRepo(a: Args, r: CaseRepo, outDir: string): RepoResult {
-  const res: RepoResult = {
-    name: r.name,
-    role: r.role,
-    files: 0,
-    coldIndexMs: null,
-    peakRssMb: null,
-    parseErrors: null,
-    precise: {},
-    outOfBox: null,
-    withRecipe: null,
-    recipeRules: null,
-    recall: {},
-    fixes: [],
-    hookMs: null,
-    duplicates: null,
-    errors: [],
-  };
+  const res = emptyResult(r);
   const step = <T>(what: string, fn: () => T): T | null => {
     try {
       return fn();
@@ -287,7 +291,11 @@ function runRepo(a: Args, r: CaseRepo, outDir: string): RepoResult {
   res.files = num(text, /Indexed (\d+) files/) ?? 0;
   res.parseErrors = num(text, /parse errors:\s+(\d+)/);
   res.peakRssMb = init.rssMb;
-  for (const m of text.matchAll(/^\s*precise:\s+(\w+) (\w+)/gm)) res.precise[m[1] as string] = m[2] as string;
+  for (const m of text.matchAll(/^\s*precise:\s+(\w+) (\w+)(.*)$/gm)) {
+    res.precise[m[1] as string] = m[2] as string;
+    // Why an indexer did not finish is a result of the run, so it goes into the report.
+    if (m[2] !== "ok") res.errors.push(`precise ${m[1]} ${m[2]}${(m[3] ?? "").slice(0, 300)}`);
+  }
   if (!init.ok || res.files === 0) {
     res.errors.push(`init: ${firstLine(init.stderr) || "no index"}`);
     return res;
@@ -392,7 +400,13 @@ function main(): number {
     };
     for (const r of all.filter((x) => a.only.length === 0 || a.only.includes(x.name))) {
       console.log(`${r.name} ...`);
-      const res = runRepo(a, r, outDir);
+      let res: RepoResult;
+      try {
+        res = runRepo(a, r, outDir);
+      } catch (err) {
+        // One repo must not end the run: it is reported as failed and the next one starts.
+        res = { ...emptyResult(r), errors: [`run: ${firstLine((err as Error).message)}`] };
+      }
       const scored = { ...res, scores: score(res) };
       summary.repos.push(scored);
       writeFileSync(join(outDir, `${r.name}.json`), `${JSON.stringify(scored, null, 2)}\n`);
