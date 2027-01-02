@@ -4,8 +4,14 @@ import { z } from "zod";
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/, "sha must be 40 lowercase hex characters");
 
+/** A name that is one directory below its parent: no separator, not `.` or `..`, so removing it stays inside. */
+export const isPlainName = (s: string): boolean => /^[A-Za-z0-9._-]+$/.test(s) && s !== "." && s !== "..";
+
 const caseRepoSchema = z.strictObject({
-  name: z.string().regex(/^[a-z0-9._-]+$/),
+  name: z
+    .string()
+    .regex(/^[a-z0-9._-]+$/)
+    .refine(isPlainName, "name must not be . or .."),
   url: z
     .string()
     .refine((u) => u.startsWith("https://") || u.startsWith("file://"), "url must be https or file://"),
@@ -211,6 +217,8 @@ export interface RepoResult {
   precise: Record<string, string>;
   outOfBox: GraphMetrics | null;
   withRecipe: GraphMetrics | null;
+  /** `failed`: the repo has a recipe and it gave no graph. Absent in runs saved before this field. */
+  recipe?: "none" | "adopted" | "failed";
   recipeRules: { total: number; stale: number } | null;
   recall: Record<string, Recall>;
   fixes: FixResult[];
@@ -219,12 +227,13 @@ export interface RepoResult {
   errors: string[];
 }
 
+/** Null: not measured in this run. */
 export interface Scores {
-  precision: number;
-  vertical: number;
+  precision: number | null;
+  vertical: number | null;
   verticalOutOfBox: number;
-  speed: number;
-  actionability: number;
+  speed: number | null;
+  actionability: number | null;
 }
 
 const band = (v: number, cuts: [number, number, number, number]): number =>
@@ -250,11 +259,12 @@ export function score(r: RepoResult): Scores {
   if (r.duplicates && r.duplicates.labelled >= 10 && r.duplicates.correct / r.duplicates.labelled < 0.9)
     precision--;
 
-  let speed: number;
+  let speed: number | null;
   if (r.coldIndexMs === null) speed = 1;
+  else if (!r.hookMs) speed = null;
   else {
     const perK = r.coldIndexMs / 1000 / Math.max(1, r.files / 1000);
-    const hook = r.hookMs ? Math.max(r.hookMs.first, r.hookMs.later) : 0;
+    const hook = Math.max(r.hookMs.first, r.hookMs.later);
     speed =
       perK <= 15 && hook <= 500 ? 5 : perK <= 30 && hook <= 1000 ? 4 : perK <= 60 && hook <= 1500 ? 3 : 2;
   }
@@ -273,14 +283,20 @@ export function score(r: RepoResult): Scores {
   if (labelled.length > 0 && labelled.filter((f) => f.originHit).length / labelled.length < 0.5)
     actionability--;
 
+  // A recipe that failed leaves a no-recipe graph behind: nothing read from it compares with a with-recipe run.
+  const failed = recipeFailed(r);
+  const tested = r.fixes.some((f) => f.testsSelected !== null);
   return {
-    precision: clamp(precision),
-    vertical: verticalScore(r.withRecipe ?? r.outOfBox),
+    precision: failed ? null : clamp(precision),
+    vertical: failed ? null : verticalScore(r.withRecipe ?? r.outOfBox),
     verticalOutOfBox: verticalScore(r.outOfBox),
-    speed: clamp(speed),
-    actionability: clamp(actionability),
+    speed: speed === null ? null : clamp(speed),
+    actionability: failed || !tested ? null : clamp(actionability),
   };
 }
+
+const recipeFailed = (r: RepoResult): boolean =>
+  r.recipe ? r.recipe === "failed" : r.withRecipe === null && r.errors.some((e) => e.startsWith("recipe: "));
 
 // ---------------------------------------------------------------------------------------------------------------------
 // Report and comparison
@@ -294,6 +310,7 @@ export interface Summary {
 }
 
 const frac = (a: number, b: number): string => (b === 0 ? "-" : `${a}/${b}`);
+const num = (n: number | null): string => (n === null ? "-" : `${n}`);
 const secs = (ms: number | null): string => (ms === null ? "failed" : `${(ms / 1000).toFixed(1)} s`);
 
 export function markdown(s: Summary): string {
@@ -309,31 +326,66 @@ export function markdown(s: Summary): string {
     const g = r.withRecipe;
     const o = r.outOfBox;
     lines.push(
-      `| ${r.name} | ${r.role} | ${r.files} | ${secs(r.coldIndexMs)} | ${r.peakRssMb === null ? "-" : `${r.peakRssMb} MB`} | ${o ? frac(o.endpointsWithHandler, o.endpoints) : "-"} | ${g ? frac(g.endpointsWithHandler, g.endpoints) : "-"} | ${g ? frac(g.endpointsReachingTable, g.endpoints) : o ? frac(o.endpointsReachingTable, o.endpoints) : "-"} | ${r.hookMs ? `${Math.max(r.hookMs.first, r.hookMs.later)} ms` : "-"} | ${r.fixes.map((f) => (f.testsSelected === null ? "-" : frac(f.testsSelected, f.testsTotal ?? 0))).join(", ") || "-"} | ${r.scores.precision} | ${r.scores.vertical} | ${r.scores.verticalOutOfBox} | ${r.scores.speed} | ${r.scores.actionability} |`,
+      `| ${r.name} | ${r.role} | ${r.files} | ${secs(r.coldIndexMs)} | ${r.peakRssMb === null ? "-" : `${r.peakRssMb} MB`} | ${o ? frac(o.endpointsWithHandler, o.endpoints) : "-"} | ${g ? frac(g.endpointsWithHandler, g.endpoints) : "-"} | ${g ? frac(g.endpointsReachingTable, g.endpoints) : o ? frac(o.endpointsReachingTable, o.endpoints) : "-"} | ${r.hookMs ? `${Math.max(r.hookMs.first, r.hookMs.later)} ms` : "-"} | ${r.fixes.map((f) => (f.testsSelected === null ? "-" : frac(f.testsSelected, f.testsTotal ?? 0))).join(", ") || "-"} | ${num(r.scores.precision)} | ${num(r.scores.vertical)} | ${r.scores.verticalOutOfBox} | ${num(r.scores.speed)} | ${num(r.scores.actionability)} |`,
     );
   }
   lines.push(
     "",
-    "P precision and recall, V vertical completeness, V0 the same with no recipe, S speed, A actionability.",
+    "P precision and recall, V vertical completeness, V0 the same with no recipe, S speed, A actionability. A score of - was not measured.",
   );
   const errors = s.repos.flatMap((r) => r.errors.map((e) => `- ${r.name}: ${e}`));
   if (errors.length) lines.push("", "## Errors", "", ...errors);
   return `${lines.join("\n")}\n`;
 }
 
+/** What `--compare` reads of a saved summary; runs saved by an older harness lack newer fields. */
+export const baselineSchema = z.looseObject({
+  label: z.string(),
+  repos: z.array(
+    z.looseObject({ name: z.string(), fixes: z.array(z.looseObject({})), errors: z.array(z.string()) }),
+  ),
+});
+
+/** Why a run cannot be compared with this baseline, known before any repo runs; null when it can. */
+export function baselineProblem(
+  baseline: { label: string; repos: { name: string }[] },
+  label: string,
+  repos: string[],
+): string | null {
+  if (baseline.label === label) return `the baseline has this run's own label ${label}`;
+  if (!baseline.repos.some((b) => repos.includes(b.name))) return "the baseline has none of the repos to run";
+  return null;
+}
+
 export interface Regression {
   repo: string;
   metric: string;
   before: number;
-  after: number;
+  /** Null: measured before, not measured now. */
+  after: number | null;
 }
 
-/** What got worse from `before` to `after`: a score that fell, lost endpoints or table reach, or a time 25% slower. */
-export function regressions(before: Summary, after: Summary): Regression[] {
-  const out: Regression[] = [];
+export interface Comparison {
+  regressions: Regression[];
+  /** Scores the baseline did not measure, so nothing is said about them. */
+  skipped: { repo: string; metric: string }[];
+  notInBaseline: string[];
+}
+
+/**
+ * What got worse from `before` to `after`: a score that fell, lost endpoints or table reach, a time 25% slower, or
+ * something measured before and not now. Scores are computed again from both runs' numbers by this rubric.
+ */
+export function compare(before: Summary, after: Summary): Comparison {
+  const out: Comparison = { regressions: [], skipped: [], notInBaseline: [] };
   for (const a of after.repos) {
     const b = before.repos.find((x) => x.name === a.name);
-    if (!b) continue;
+    if (!b) {
+      out.notInBaseline.push(a.name);
+      continue;
+    }
+    const worse = (metric: string, x: number, y: number | null) =>
+      out.regressions.push({ repo: a.name, metric, before: x, after: y });
     const add = (
       metric: string,
       x: number | null | undefined,
@@ -341,10 +393,16 @@ export function regressions(before: Summary, after: Summary): Regression[] {
       slower = false,
     ) => {
       if (x == null || y == null) return;
-      if (slower ? y > x * 1.25 && y - x > 250 : y < x)
-        out.push({ repo: a.name, metric, before: x, after: y });
+      if (slower ? y > x * 1.25 && y - x > 250 : y < x) worse(metric, x, y);
     };
-    for (const k of Object.keys(a.scores) as (keyof Scores)[]) add(`score.${k}`, b.scores[k], a.scores[k]);
+    const was = score(b);
+    const now = score(a);
+    for (const k of Object.keys(now) as (keyof Scores)[]) {
+      const x = was[k];
+      const y = now[k];
+      if (x === null) out.skipped.push({ repo: a.name, metric: `score.${k}` });
+      else if (y === null || y < x) worse(`score.${k}`, x, y);
+    }
     for (const phase of ["outOfBox", "withRecipe"] as const) {
       add(`${phase}.endpointsWithHandler`, b[phase]?.endpointsWithHandler, a[phase]?.endpointsWithHandler);
       add(
@@ -361,8 +419,17 @@ export function regressions(before: Summary, after: Summary): Regression[] {
       a.hookMs && Math.max(a.hookMs.first, a.hookMs.later),
       true,
     );
-    if (b.coldIndexMs !== null && a.coldIndexMs === null)
-      out.push({ repo: a.name, metric: "coldIndexMs", before: b.coldIndexMs, after: Number.NaN });
+    if (b.coldIndexMs !== null && a.coldIndexMs === null) worse("coldIndexMs", b.coldIndexMs, null);
+    // One failed call can leave every score as it was.
+    for (const old of b.fixes) {
+      const fix = a.fixes.find((f) => f.sha === old.sha);
+      const name = `fix ${old.sha.slice(0, 9)}`;
+      if (old.reviewMs !== null && fix?.reviewMs == null) worse(`${name}.review`, old.reviewMs, null);
+      if (old.testsSelected !== null && fix?.testsSelected == null)
+        worse(`${name}.tests`, old.testsSelected, null);
+      if (old.originHit !== null && fix?.originHit == null)
+        worse(`${name}.origin`, Number(old.originHit), null);
+    }
   }
   return out;
 }

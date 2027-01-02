@@ -2,9 +2,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  baselineProblem,
+  baselineSchema,
   caseReposSchema,
+  compare,
   type Dump,
   graphMetrics,
+  isPlainName,
   isTestPath,
   markdown,
   normalizeOperation,
@@ -12,7 +16,6 @@ import {
   originHit,
   prismaRecall,
   type RepoResult,
-  regressions,
   routeFileRecall,
   type Summary,
   score,
@@ -59,6 +62,26 @@ const base: RepoResult = {
   duplicates: null,
   errors: [],
 };
+
+const fix = {
+  sha: "a".repeat(40),
+  reviewMs: 100,
+  risk: 10,
+  testsSelected: 2,
+  testsTotal: 100,
+  testCommand: "pnpm vitest run a",
+  touchedTestsSelected: 1,
+  originTop: "pr:1",
+  originHit: null,
+};
+
+const run = (r: RepoResult, label = "l"): Summary => ({
+  label,
+  cli: "cli.js",
+  cliVersion: "0",
+  machine: "m",
+  repos: [{ ...r, scores: score(r) }],
+});
 
 describe("case-study scoring", () => {
   it("accepts the committed repos file, and every study repo with a recipe has its file", () => {
@@ -124,40 +147,81 @@ describe("case-study scoring", () => {
     expect(score(base).speed).toBe(5);
     expect(score({ ...base, hookMs: { first: 1700, later: 300 } }).speed).toBe(2);
     expect(score({ ...base, coldIndexMs: null }).speed).toBe(1);
-    const fix = {
-      sha: "a".repeat(40),
-      reviewMs: 100,
-      risk: 10,
-      testsSelected: 2,
-      testsTotal: 100,
-      testCommand: "pnpm vitest run a",
-      touchedTestsSelected: 1,
-      originTop: "pr:1",
-      originHit: null,
-    };
     expect(score({ ...base, fixes: [fix] }).actionability).toBe(5);
     expect(score({ ...base, fixes: [{ ...fix, touchedTestsSelected: 0.5 }] }).actionability).toBe(2);
     expect(score({ ...base, fixes: [{ ...fix, originHit: false }] }).actionability).toBe(4);
   });
 
   it("reports what regressed between two runs", () => {
-    const run = (r: RepoResult): Summary => ({
-      label: "l",
-      cli: "cli.js",
-      cliVersion: "0",
-      machine: "m",
-      repos: [{ ...r, scores: score(r) }],
-    });
     const worse = {
       ...base,
       coldIndexMs: 14_000,
       withRecipe: { ...graphMetrics(dump), endpointsWithHandler: 1 },
     };
-    expect(regressions(run(base), run(worse)).map((x) => x.metric)).toEqual([
+    expect(compare(run(base), run(worse)).regressions.map((x) => x.metric)).toEqual([
       "withRecipe.endpointsWithHandler",
       "coldIndexMs",
     ]);
-    expect(regressions(run(base), run(base))).toEqual([]);
+    expect(compare(run(base), run(base)).regressions).toEqual([]);
     expect(markdown(run(base))).toContain("| x | study | 1000 | 10.0 s | 900 MB | - | 2/3 | 1/3 | 300 ms |");
+  });
+
+  it("does not score a failed recipe on the no-recipe graph", () => {
+    const none: RepoResult = { ...base, outOfBox: graphMetrics(dump), withRecipe: null, recipe: "none" };
+    const failed: RepoResult = { ...none, recipe: "failed", fixes: [fix] };
+    expect(score(none).vertical).toBe(2);
+    expect(score(failed)).toMatchObject({ precision: null, vertical: null, actionability: null });
+    expect(score(failed).verticalOutOfBox).toBe(2);
+    // A run saved before `recipe` existed says so in its errors only.
+    const saved = { ...none, recipe: undefined, errors: ["recipe: adopt: gate"] };
+    expect(score(saved).vertical).toBeNull();
+
+    const adopted: RepoResult = { ...none, withRecipe: graphMetrics(dump), recipe: "adopted", fixes: [fix] };
+    expect(compare(run(adopted), run(failed)).regressions).toContainEqual({
+      repo: "x",
+      metric: "score.vertical",
+      before: 2,
+      after: null,
+    });
+    const other = compare(run(failed), run(adopted));
+    expect(other.regressions).toEqual([]);
+    expect(other.skipped.map((x) => x.metric)).toEqual([
+      "score.precision",
+      "score.vertical",
+      "score.actionability",
+    ]);
+  });
+
+  it("keeps a failed call and a failed hook unmeasured", () => {
+    const failed = { ...fix, reviewMs: null, testsSelected: null, testsTotal: null, originHit: null };
+    expect(score({ ...base, fixes: [failed] }).actionability).toBeNull();
+    expect(score(base).actionability).toBeNull();
+    expect(score({ ...base, hookMs: null }).speed).toBeNull();
+    const before = { ...base, fixes: [{ ...fix, originHit: true }] };
+    const got = compare(run(before), run({ ...base, hookMs: null, fixes: [failed] }));
+    expect(got.regressions.map((x) => [x.metric, x.after])).toEqual([
+      ["score.speed", null],
+      ["score.actionability", null],
+      ["fix aaaaaaaaa.review", null],
+      ["fix aaaaaaaaa.tests", null],
+      ["fix aaaaaaaaa.origin", null],
+    ]);
+    expect(markdown(run({ ...base, hookMs: null }))).toContain("| 2 | 1 | - | - |");
+  });
+
+  it("refuses a baseline it cannot compare with, and lists repos the baseline lacks", () => {
+    const baseline = baselineSchema.parse(run(base, "old"));
+    expect(baselineProblem(baseline, "new", ["x", "y"])).toBeNull();
+    expect(baselineProblem(baseline, "old", ["x"])).toContain("own label");
+    expect(baselineProblem(baseline, "new", ["y"])).toContain("none of the repos");
+    expect(baselineSchema.safeParse({ label: "old" }).success).toBe(false);
+    expect(compare(run(base), run({ ...base, name: "y" })).notInBaseline).toEqual(["y"]);
+  });
+
+  it("keeps labels and repo names inside the output folder", () => {
+    expect(["v0.24.1", "pr747", ".hidden"].every(isPlainName)).toBe(true);
+    expect([".", "..", "", "a/b", "../a", "a\\b"].some(isPlainName)).toBe(false);
+    const repo = { url: "https://x", sha: "a".repeat(40), lang: ["ts"], stack: ["x"], role: "study" };
+    expect(caseReposSchema.safeParse({ repos: [{ ...repo, name: "..", fixes: [] }] }).success).toBe(false);
   });
 });

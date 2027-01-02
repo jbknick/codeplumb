@@ -11,6 +11,28 @@ pnpm eval:case-study --label <name> --only trpc immich
 pnpm eval:case-study --label <name> --compare <dir>/v0.24.1/summary.json   # exit 1 on a regression
 ```
 
+`--label` cannot be `.` or `..` or hold a path separator.
+
+## Comparing
+
+The baseline is read before any repo runs. Exit 0: no regression. Exit 1: a regression. Exit 2: invalid input,
+including a baseline that is missing, unreadable, has the run's own label or folder, or holds none of the repos to
+run. A repo the baseline lacks is listed as `not in baseline`. Both runs are scored again from their saved numbers.
+
+## Unmeasured results
+
+A score or number the run could not measure is `null` (`-` in `summary.md`), and the reason is in the repo's
+`errors` when a call failed:
+
+- A failed `review`, `tests` or `origin` call gives no result; a failed `origin` is not a miss.
+- A failed edit hook gives no hook time, and with no hook time there is no speed score.
+- With no measured test selection there is no actionability score.
+- When a repo has a recipe and it gave no graph, there is no precision, vertical or actionability score: they are
+  not taken from the no-recipe graph.
+
+Measured in the baseline and not in this run is a regression. Not measured in the baseline is left out of the
+comparison and printed as `skipped`.
+
 Clones live in `$CODEPLUMB_OSS_DIR/case-studies/` (default `~/Dev/codeplumb-oss`), runs in
 `$CODEPLUMB_OSS_DIR/case-study-runs/<label>/`: one JSON file per repo, `summary.json` and `summary.md`. Nothing is
 written into this repository.

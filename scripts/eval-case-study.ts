@@ -7,7 +7,7 @@
 // with no recipe, then the graph with the committed recipe of evals/case-studies/recipes/, ground-truth recall,
 // review, test selection and bug origin on the repo's fix commits, the edit hook time and the duplicate totals.
 // Writes <out>/<label>/<repo>.json, summary.json and summary.md. With --compare, exits 1 when a number got worse.
-// Exit 0: done. 1: a regression against --compare. 2: invalid input.
+// Exit 0: done. 1: a regression against --compare. 2: invalid input, including an unusable baseline.
 import { execFileSync, spawnSync } from "node:child_process";
 import {
   appendFileSync,
@@ -21,18 +21,21 @@ import {
 import { cpus, platform, totalmem } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import {
+  baselineProblem,
+  baselineSchema,
   type CaseRepo,
   caseReposSchema,
+  compare,
   type Dump,
   type FixResult,
   graphMetrics,
+  isPlainName,
   isTestPath,
   markdown,
   openapiRecall,
   originHit,
   prismaRecall,
   type RepoResult,
-  regressions,
   routeFileRecall,
   type Summary,
   score,
@@ -74,8 +77,8 @@ function parseArgs(argv: string[]): Args {
       while (argv[i + 1] && !argv[i + 1]?.startsWith("--")) a.only.push(argv[++i] as string);
     else throw new InputError(`unknown argument ${k}`);
   }
-  if (!/^[A-Za-z0-9._-]+$/.test(a.label))
-    throw new InputError("--label <name> is required ([A-Za-z0-9._-]+)");
+  if (!isPlainName(a.label))
+    throw new InputError("--label <name> is required ([A-Za-z0-9._-]+, not . or ..)");
   if (!existsSync(a.cli)) throw new InputError(`${a.cli} does not exist; run pnpm build or pass --cli`);
   return a;
 }
@@ -140,6 +143,7 @@ const num = (text: string, re: RegExp): number | null => {
   const m = text.match(re);
   return m ? Number(m[1]) : null;
 };
+const lastLine = (s: string): string => s.trim().split("\n").at(-1)?.slice(0, 300) ?? "";
 const json = <T>(r: Ran): T | null => {
   try {
     return JSON.parse(r.stdout) as T;
@@ -147,6 +151,13 @@ const json = <T>(r: Ran): T | null => {
     return null;
   }
 };
+/** The JSON a call printed, or null with the reason added to `errors`. */
+function answer<T>(r: Ran, what: string, errors: string[]): T | null {
+  const value = r.ok ? json<T>(r) : null;
+  if (value === null)
+    errors.push(`${what}: ${r.ok ? "no JSON output" : lastLine(r.stderr || r.stdout) || "exit not 0"}`);
+  return value;
+}
 
 function ensureClone(r: CaseRepo): string {
   const dir = join(ossDir(), "case-studies", r.name);
@@ -168,19 +179,31 @@ function dumpOf(a: Args, dir: string, dataDir: string): Dump | null {
   return d ? { files: d.files ?? [], edges: d.edges ?? [], adapterNodes: d.adapterNodes ?? [] } : null;
 }
 
-function measureFix(a: Args, dir: string, dataDir: string, fix: CaseRepo["fixes"][number]): FixResult {
+function measureFix(
+  a: Args,
+  dir: string,
+  dataDir: string,
+  fix: CaseRepo["fixes"][number],
+  errors: string[],
+): FixResult {
   const range = `${fix.sha}^...${fix.sha}`;
+  const what = (name: string) => `${name} ${fix.sha.slice(0, 9)}`;
   const review = cli(a, dir, dataDir, ["review", range, "--json"]);
-  const risk = json<{ impact?: { risk?: { score?: number } } }>(review)?.impact?.risk?.score ?? null;
-  const tests = json<{ selected: string[]; total_tests: number; commands: { command: string }[] }>(
+  const reviewed = answer<{ impact?: { risk?: { score?: number } } }>(review, what("review"), errors);
+  const risk = reviewed?.impact?.risk?.score ?? null;
+  const tests = answer<{ selected: string[]; total_tests: number; commands: { command: string }[] }>(
     cli(a, dir, dataDir, ["tests", range, "--mode", "safe", "--json"]),
+    what("tests"),
+    errors,
   );
   const touched = git(dir, "diff", "--name-only", "--diff-filter=AM", `${fix.sha}^`, fix.sha)
     .split("\n")
     .filter((p) => p && isTestPath(p));
   const selected = new Set(tests?.selected ?? []);
-  const origin = json<{ likely: { key?: string; sha?: string }[] }>(
+  const origin = answer<{ likely: { key?: string; sha?: string }[] }>(
     cli(a, dir, dataDir, ["origin", range, "--json", "--head-is-checkout"]),
+    what("origin"),
+    errors,
   );
   const top = origin?.likely[0];
   return {
@@ -193,7 +216,7 @@ function measureFix(a: Args, dir: string, dataDir: string, fix: CaseRepo["fixes"
     touchedTestsSelected:
       tests && touched.length > 0 ? touched.filter((p) => selected.has(p)).length / touched.length : null,
     originTop: top?.key ?? null,
-    originHit: fix.introducedBy ? originHit(fix.introducedBy, top) : null,
+    originHit: origin && fix.introducedBy ? originHit(fix.introducedBy, top) : null,
   };
 }
 
@@ -226,7 +249,9 @@ function measureHook(a: Args, dir: string, dataDir: string, dump: Dump, r: CaseR
   try {
     for (let i = 0; i < 2; i++) {
       appendFileSync(file, `\n${mark} case-study probe ${i}\n`);
-      times.push(cli(a, dir, dataDir, ["hook", "post-tool-use"], { input: payload }).ms);
+      const ran = cli(a, dir, dataDir, ["hook", "post-tool-use"], { input: payload });
+      if (!ran.ok) throw new Error(`post-tool-use: ${lastLine(ran.stderr || ran.stdout)}`);
+      times.push(ran.ms);
     }
   } finally {
     git(dir, "checkout", "-q", "--", pick);
@@ -264,6 +289,7 @@ const emptyResult = (r: CaseRepo): RepoResult => ({
   precise: {},
   outOfBox: null,
   withRecipe: null,
+  recipe: "none",
   recipeRules: null,
   recall: {},
   fixes: [],
@@ -313,14 +339,12 @@ function runRepo(a: Args, r: CaseRepo, outDir: string): RepoResult {
 
   const recipe = join(home, "recipes", `${r.name}.recipe.json`);
   if (a.recipe && existsSync(recipe)) {
+    res.recipe = "failed";
     step("recipe", () => {
       mkdirSync(join(dir, ".codeplumb"), { recursive: true });
       copyFileSync(recipe, join(dir, ".codeplumb/recipe.json"));
       const adopt = cli(a, dir, dataDir, ["recipe", "adopt"]);
-      if (!adopt.ok)
-        throw new Error(
-          `adopt: ${(adopt.stderr || adopt.stdout).trim().split("\n").at(-1)?.slice(0, 300) ?? ""}`,
-        );
+      if (!adopt.ok) throw new Error(`adopt: ${lastLine(adopt.stderr || adopt.stdout)}`);
       // The index of `main` reads the committed recipe and its lock.
       git(dir, "add", "-f", ".codeplumb/recipe.json", ".codeplumb/recipe.lock.json");
       git(
@@ -338,7 +362,9 @@ function runRepo(a: Args, r: CaseRepo, outDir: string): RepoResult {
       const again = cli(a, dir, dataDir, ["index", "--no-precise"]);
       if (!again.ok) throw new Error(`index: ${firstLine(again.stderr)}`);
       dump = dumpOf(a, dir, dataDir);
-      if (dump) res.withRecipe = graphMetrics(dump);
+      if (!dump) throw new Error("dump: no JSON output");
+      res.withRecipe = graphMetrics(dump);
+      res.recipe = "adopted";
       const status = cli(a, dir, dataDir, ["recipe", "status"]).stdout;
       const total = num(status, /rules:\s+(\d+)/);
       if (total !== null) res.recipeRules = { total, stale: num(status, /(\d+) stale/) ?? 0 };
@@ -350,7 +376,7 @@ function runRepo(a: Args, r: CaseRepo, outDir: string): RepoResult {
     const tables = (res.withRecipe ?? res.outOfBox)?.tables ?? 0;
     res.recall = step("recall", () => recallOf(r, dir, d, tables)) ?? {};
     for (const fix of r.fixes) {
-      const f = step(`fix ${fix.sha.slice(0, 9)}`, () => measureFix(a, dir, dataDir, fix));
+      const f = step(`fix ${fix.sha.slice(0, 9)}`, () => measureFix(a, dir, dataDir, fix, res.errors));
       if (f) res.fixes.push(f);
     }
     res.hookMs = step("hook", () => measureHook(a, dir, dataDir, d, r));
@@ -399,6 +425,22 @@ function main(): number {
     const all = readJson(join(home, "repos.json"), caseReposSchema, "repos file").repos;
     for (const n of a.only) if (!all.some((r) => r.name === n)) throw new InputError(`unknown repo ${n}`);
     const outDir = join(a.out, a.label);
+    const selected = all.filter((x) => a.only.length === 0 || a.only.includes(x.name));
+    // Read now: a run takes hours and writes summary.json into its own folder.
+    let before: Summary | undefined;
+    if (a.compare) {
+      const baseline = readJson(a.compare, baselineSchema, "baseline");
+      const problem =
+        dirname(a.compare) === outDir
+          ? "the baseline is in this run's own output folder"
+          : baselineProblem(
+              baseline,
+              a.label,
+              selected.map((r) => r.name),
+            );
+      if (problem) throw new InputError(`baseline ${a.compare}: ${problem}`);
+      before = baseline as unknown as Summary;
+    }
     mkdirSync(outDir, { recursive: true });
     const summary: Summary = {
       label: a.label,
@@ -407,7 +449,7 @@ function main(): number {
       machine: `${platform()} ${process.arch}, ${cpus().length} cores, ${Math.round(totalmem() / 2 ** 30)} GB, Node ${process.versions.node}`,
       repos: [],
     };
-    for (const r of all.filter((x) => a.only.length === 0 || a.only.includes(x.name))) {
+    for (const r of selected) {
       console.log(`${r.name} ...`);
       let res: RepoResult;
       try {
@@ -427,10 +469,13 @@ function main(): number {
       for (const e of res.errors) console.log(`  error: ${e}`);
     }
     console.log(`wrote ${join(outDir, "summary.md")}`);
-    if (!a.compare) return 0;
-    const before = JSON.parse(readFileSync(a.compare, "utf8")) as Summary;
-    const worse = regressions(before, summary);
-    for (const w of worse) console.log(`regression ${w.repo} ${w.metric}: ${w.before} -> ${w.after}`);
+    if (!before) return 0;
+    const result = compare(before, summary);
+    for (const name of result.notInBaseline) console.log(`not in baseline: ${name}`);
+    for (const x of result.skipped) console.log(`skipped ${x.repo} ${x.metric}: unmeasured in the baseline`);
+    const worse = result.regressions;
+    for (const w of worse)
+      console.log(`regression ${w.repo} ${w.metric}: ${w.before} -> ${w.after ?? "unmeasured"}`);
     console.log(
       worse.length === 0 ? `no regression against ${before.label}` : `${worse.length} regression(s)`,
     );
