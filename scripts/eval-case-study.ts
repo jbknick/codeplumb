@@ -311,7 +311,10 @@ function runRepo(a: Args, r: CaseRepo, outDir: string): RepoResult {
       mkdirSync(join(dir, ".codeplumb"), { recursive: true });
       copyFileSync(recipe, join(dir, ".codeplumb/recipe.json"));
       const adopt = cli(a, dir, dataDir, ["recipe", "adopt"]);
-      if (!adopt.ok) throw new Error(`adopt: ${firstLine(adopt.stderr || adopt.stdout)}`);
+      if (!adopt.ok)
+        throw new Error(
+          `adopt: ${(adopt.stderr || adopt.stdout).trim().split("\n").at(-1)?.slice(0, 300) ?? ""}`,
+        );
       // The index of `main` reads the committed recipe and its lock.
       git(dir, "add", "-f", ".codeplumb/recipe.json", ".codeplumb/recipe.lock.json");
       git(
