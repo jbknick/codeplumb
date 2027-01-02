@@ -1,0 +1,275 @@
+[
+  {
+    "repo": "aspire",
+    "fix": "38c8b886dff830df547d1f2c2325c485e93de5d9",
+    "isBugFix": true,
+    "introducedBy": ["a43c69baac2cc3f6e799a5d9813a5dd947c066e8"],
+    "pr": 18602,
+    "confidence": "high",
+    "evidence": "The launcherCycle rejection in findDescendantProcessIds (visitedProcessIds -> return undefined) blames to a43c69baac, which added Go resource debugging."
+  },
+  {
+    "repo": "aspire",
+    "fix": "a0b3c4104c1fb9c0078a84827d899e9b81d4837c",
+    "isBugFix": false,
+    "introducedBy": [],
+    "pr": null,
+    "confidence": "high",
+    "evidence": "Only changes a VS Code E2E test helper (retry on ElementNotInteractableError) and its test; a flaky-test fix, not a product bug."
+  },
+  {
+    "repo": "better-auth",
+    "fix": "b7fe063475974a776eeb65035486a800ca2b530a",
+    "isBugFix": true,
+    "introducedBy": ["09162d3d1215f4e3234aaa597ea4f19a46116fea"],
+    "pr": 5904,
+    "confidence": "high",
+    "evidence": "The unescaped fieldBuilder.attribute(`default(\"${attr.defaultValue}\")`) line in prisma.ts blames to 09162d3d12; string defaults were not emitted before it."
+  },
+  {
+    "repo": "better-auth",
+    "fix": "9b9c91f7ffdba57e695eae05e663ef4231b5e120",
+    "isBugFix": true,
+    "introducedBy": ["20d08ede10bfdc8a6b8a444068af2d57b8c6023c"],
+    "pr": 7667,
+    "confidence": "high",
+    "evidence": "The select filtering before sort/join grouping blames to the 86ccb5de91 re-indent; git log -S shows 20d08ede10 first wrote it inside convertWhereClause."
+  },
+  {
+    "repo": "cap",
+    "fix": "1a216c591c8156e1bb97207cca24fd45167efb4e",
+    "isBugFix": true,
+    "introducedBy": ["1d89e7aba24a1bef59b4d61860f7a44d535bb659"],
+    "pr": null,
+    "confidence": "high",
+    "evidence": "preload=\"auto\" in TrimmingTool.tsx and SpeedController.tsx blames to 1d89e7aba2, which changed it from \"metadata\". The also-removed disabled= on Choose Different Video is from e642c1db5c (secondary, not labeled)."
+  },
+  {
+    "repo": "cap",
+    "fix": "56c0072455f3b9d222c0ad66681137c5358b6580",
+    "isBugFix": true,
+    "introducedBy": ["7b26bf2d44fa73f24c4cb09f95da2a6864924ccd"],
+    "pr": null,
+    "confidence": "high",
+    "evidence": "The readyState >= HAVE_CURRENT_DATA condition in record-trim.ts blames to 7b26bf2d44, and log -S shows it first appears there."
+  },
+  {
+    "repo": "documenso",
+    "fix": "1af80278910157ec04783552cfeafd2ce017fbad",
+    "isBugFix": true,
+    "introducedBy": ["12d8cebd4c9a1dbd042e5232f974edfa18475032"],
+    "pr": null,
+    "confidence": "medium",
+    "evidence": "The `?? 'apikey'` fallback and unguarded mailchannels endpoint date to 12d8cebd4c (original mailer.ts); 383b5f78f only swapped process.env for env()."
+  },
+  {
+    "repo": "documenso",
+    "fix": "b5d70eefb197e074aff219e0d101736918dfbf66",
+    "isBugFix": true,
+    "introducedBy": ["02f1264eeafccff16616390a8eb7df3d353ffc96"],
+    "pr": 2006,
+    "confidence": "high",
+    "evidence": "The transferTeam lookup and transfer branch without organisation or self check in delete-team.ts blames to 02f1264eea."
+  },
+  {
+    "repo": "fastmcp",
+    "fix": "6920e84457eee18b9c9b82f65cec5c2284fdaebf",
+    "isBugFix": true,
+    "introducedBy": ["80a855cdfa5d567b3c3d55c17874a163916f8b5b"],
+    "pr": null,
+    "confidence": "high",
+    "evidence": "headers[key] = queryScalarToStr(value) was first written in 80a855cdfa (log -L); a86a551ca only added the JSON branch. Its subject cites a PR in another repo (fastmcp-ts#70), so pr is null."
+  },
+  {
+    "repo": "fastmcp",
+    "fix": "f57bb1cf6eeecb35e75f42500c9c85f893ae1b01",
+    "isBugFix": true,
+    "introducedBy": ["7d34ece308ffd837c474796455d5eb9d37afafb1"],
+    "pr": null,
+    "confidence": "high",
+    "evidence": "The early-return await of _connectPromise in Client.connect() that skips the refcount rollback blames entirely to 7d34ece308."
+  },
+  {
+    "repo": "immich",
+    "fix": "bd79aa9afde9abf8c9cf7708b3957dec7e82b991",
+    "isBugFix": true,
+    "introducedBy": ["f56dc7a25a1e96c175db6987aa2b9e40f1722201"],
+    "pr": 32812,
+    "confidence": "high",
+    "evidence": "asset_ocr_set_is_pending_reset only UPDATEs existing checkpoints; log -S shows f56dc7a25a introduced the function."
+  },
+  {
+    "repo": "immich",
+    "fix": "23eb00fd768d3fff2414343f16c83be751ddf8bf",
+    "isBugFix": true,
+    "introducedBy": ["ac36effb4574f76ea29e4b6e56b22b2d7ae5c792", "fb907d707de8102ca29d1603d7f9b325cf5a8d2f"],
+    "pr": 16234,
+    "confidence": "medium",
+    "evidence": "The omission (acks can pass ids of still-open transactions) dates to the first checkpoint sync ac36effb45; fb907d707d wrote the current updateId cursor and now()-1ms bound."
+  },
+  {
+    "repo": "inbox-zero",
+    "fix": "c67e432e61312fd4529793dca161edc0e7d43a9c",
+    "isBugFix": true,
+    "introducedBy": [
+      "e742914aa910006c76bf525441b156a00387f867",
+      "b3e10ebdb96ed382ce5b18a59c4e0618d05dd9dd",
+      "9d079d1a47cacd0d0643138d30331d81aac34edd",
+      "4fa34810796441f8bea69d10d5a5538d9ec06489"
+    ],
+    "pr": 4581,
+    "confidence": "medium",
+    "evidence": "Several independent lease bugs: unfenced saveProgress (e742914aa9), stale PROCESSING downgrade in scheduled-email (b3e10ebdb9), PENDING-only snooze filters (9d079d1a47, copied into activation by 4fa3481079)."
+  },
+  {
+    "repo": "inbox-zero",
+    "fix": "024b247703de607caf623cf270fee0abd052fdbb",
+    "isBugFix": true,
+    "introducedBy": [
+      "fd338b20dc9977c7ef94612d0db9e11175297359",
+      "1977c736bf671545b22f5efc60684e57d2ebd9fe",
+      "1051ccf9f4399782c09f3b0e8cd07999e1b6c351",
+      "7e03256901651f81c8d9c2bdc865cc440d424a18"
+    ],
+    "pr": 3915,
+    "confidence": "low",
+    "evidence": "Race hardening across four files: mailbox-signals follow map (fd338b20dc), utility-child start/close (1977c736bf), menu-bar handledSession (1051ccf9f4), catch-up clear after history expiry (7e03256901)."
+  },
+  {
+    "repo": "langfuse",
+    "fix": "aede937791e35d2bb0fb5c66759e3ec23bdcc4ae",
+    "isBugFix": true,
+    "introducedBy": ["bc9f3a40b2960d50e9a625668474fb59620665ae"],
+    "pr": 14979,
+    "confidence": "high",
+    "evidence": "completion.textStream.pipeThrough in chatCompletionHandler.ts blames to bc9f3a40b2, the move to the AI SDK runtime."
+  },
+  {
+    "repo": "langfuse",
+    "fix": "0a322755156a2e454055fc8e20360c0dd89dd0b6",
+    "isBugFix": true,
+    "introducedBy": ["ea43e543b4b50715af771e67f3a152621a0c802d"],
+    "pr": 17740,
+    "confidence": "medium",
+    "evidence": "The bootstrap query and fetch calls with default global error toasts blame to ea43e543b4; b93c7b7a8e only added the required toast metadata."
+  },
+  {
+    "repo": "openstatus",
+    "fix": "068852d406e3c93645cdc9e3759fcca808526cee",
+    "isBugFix": false,
+    "introducedBy": [],
+    "pr": null,
+    "confidence": "medium",
+    "evidence": "Changes three List APIs from cursor to offset pagination for consistency and adds lint checks; no wrong behavior is described."
+  },
+  {
+    "repo": "openstatus",
+    "fix": "41f0cf3f3ce32ca037ed536219d58eb61d0e16bc",
+    "isBugFix": true,
+    "introducedBy": ["76e68b1979e0b26ddc83f18d517c97e011db8bf2"],
+    "pr": 1933,
+    "confidence": "high",
+    "evidence": "requestAllPages starting at page = 1 and getSubscribers using it blame to 76e68b1979."
+  },
+  {
+    "repo": "penpot",
+    "fix": "c48c1b383aa0ca9c6dcde1c2f9eb9a827f336e9f",
+    "isBugFix": true,
+    "introducedBy": ["ec1af4ad96f39590abdbb55093567f68032b1369"],
+    "pr": null,
+    "confidence": "medium",
+    "evidence": "delete compartment.globalThis[key] blames to ec1af4ad96, a squashed import of the penpot-plugins repo, so the true original commit is not in this history."
+  },
+  {
+    "repo": "postiz",
+    "fix": "49aa92ac273033c689f39d6f117d18cd1091e235",
+    "isBugFix": true,
+    "introducedBy": ["943acec8e42b96673bcbf24511a8e1f23ce6120d"],
+    "pr": null,
+    "confidence": "high",
+    "evidence": "943acec8e4 changed res(newAuth) to res({ ...newAuth, refreshToken: body.refresh }); blame shows fe457573e, which only moved it to a new controller file."
+  },
+  {
+    "repo": "postiz",
+    "fix": "d67137b64e7d7b1b0405f943daa4820f221909bd",
+    "isBugFix": true,
+    "introducedBy": ["e287a14dd81265be066b76e6568afd34fcdeb4c3"],
+    "pr": null,
+    "confidence": "medium",
+    "evidence": "The 429-only condition in uploadWithRateLimitRetry blames to e287a14dd8, which first wrote the function."
+  },
+  {
+    "repo": "pydantic-ai",
+    "fix": "8058f478914aa8227c2e01698afb1366d3b8e355",
+    "isBugFix": true,
+    "introducedBy": [
+      "d16c4a6fae388ca62761ba711e3bc7e557d90aa7",
+      "9ffda231630f14c4d72cdf97511a6e7e2562c604",
+      "981f5c493f6f2fdeab4e67cb47f369cf45a11aea",
+      "046913fa60dd0abb5e40ab7d52d1ac20c39b6534",
+      "553d728a8809dbc34c841ea6dd1b439e16c2b0b5",
+      "7396b65c3ac69668c006742bd9e8309695f90fcf"
+    ],
+    "pr": 10263,
+    "confidence": "low",
+    "evidence": "Grab-bag fix: hidden-tab flush (d16c4a6fae), _shown_path and empty _committed call (9ffda23163), unbounded locks/caches/notices (981f5c493f, 046913fa60, 553d728a88, 7396b65c3a). pr is for the first listed."
+  },
+  {
+    "repo": "pydantic-ai",
+    "fix": "a9790553e8558eb3b425304f75999d08417ea9bc",
+    "isBugFix": true,
+    "introducedBy": [
+      "5d43cfcc334a29222b0e6d23d797689dc3c2132c",
+      "47bf6e2c72273429aedeade1114fa7c07314719d",
+      "a7761cab48f5e5c3507616cd364c1407f43fb568"
+    ],
+    "pr": 9970,
+    "confidence": "low",
+    "evidence": "Grab-bag fix; only the three headline items are labeled: runs_live (5d43cfcc33), recursive settings groups (47bf6e2c72), unescaped Logfire URL path (a7761cab48). pr is for the first listed."
+  },
+  {
+    "repo": "sandcastle",
+    "fix": "78dd0279d924d82fbbe8cc1891613fde5ebde5d6",
+    "isBugFix": true,
+    "introducedBy": ["b2123e42973212d5aba1768c9ac146e1a6413a21"],
+    "pr": 441,
+    "confidence": "medium",
+    "evidence": "createSandbox's own hook runner ignores timeoutMs; b2123e4297 added per-hook timeoutMs to run() without updating it."
+  },
+  {
+    "repo": "trpc",
+    "fix": "baab7aa23dd47a6e3364ec63feb66a4da2fb068e",
+    "isBugFix": true,
+    "introducedBy": ["930b6faf16d0489a05b949ef208f80e2493f9a37"],
+    "pr": 4359,
+    "confidence": "high",
+    "evidence": "split(...).filter(Boolean) blames to c679f53174, but that only moved it from set(), where 930b6faf16 first wrote the same split."
+  },
+  {
+    "repo": "trpc",
+    "fix": "a2e9af9e10191a461119ec4ce7fdfc29c20e0cb8",
+    "isBugFix": true,
+    "introducedBy": ["4b955d29620410a5d853ff955273b4c68e9618bf"],
+    "pr": 7231,
+    "confidence": "medium",
+    "evidence": "walkZodShape(element, prefix) and the path lookup in setNestedDescription blame to 4b955d2962; bdf2c6532e and 90c2e4ee32 later touched the $ref and nullable handling."
+  },
+  {
+    "repo": "typebot",
+    "fix": "0ab4daccf14c034c864d9ecf8558eb79937e0308",
+    "isBugFix": true,
+    "introducedBy": ["797751b4185c871b79afef9827f4f9b9aae83366"],
+    "pr": 924,
+    "confidence": "high",
+    "evidence": "new Date(current_period_start) without *1000 blames to the 0eacbebbbe move; 797751b418 first wrote it in getSubscription.ts."
+  },
+  {
+    "repo": "typebot",
+    "fix": "bc6e74554b0d3404e75404547129087eb3e0b2a2",
+    "isBugFix": true,
+    "introducedBy": ["a17781dfa67b1a8cac23cf265d041b74ffd6338e"],
+    "pr": 1365,
+    "confidence": "high",
+    "evidence": "The `ne` operator and the search handler that never clears mapped variables were first written in a17781dfa6; 8b8c30ce57 and b9e64eca06 only reshaped or moved them."
+  }
+]

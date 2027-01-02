@@ -1,0 +1,229 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "text-rules", "model-naming", "method-classes", "mount-graph"],
+  "methods": {
+    "read": [
+      "findUnique",
+      "findFirst",
+      "findMany",
+      "count",
+      "findUniqueOrThrow",
+      "findFirstOrThrow",
+      "aggregate",
+      "groupBy"
+    ],
+    "write": [
+      "create",
+      "createMany",
+      "createManyAndReturn",
+      "update",
+      "updateMany",
+      "delete",
+      "deleteMany",
+      "upsert"
+    ]
+  },
+  "rules": [
+    {
+      "id": "prisma-model",
+      "language": "text",
+      "files": ["**/*.prisma"],
+      "rule": {
+        "regex": "^model (\\w+) \\{"
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$1",
+        "model": "$1"
+      },
+      "examples": {
+        "match": ["model Integration {\n  id String\n}"],
+        "noMatch": ["enum Role {\n  ADMIN\n}"]
+      }
+    },
+    {
+      "id": "prisma-read",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["this._prisma.model.post.findMany({})", "prisma.user.findUnique({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [{ "kind": "identifier" }, { "kind": "member_expression" }]
+        },
+        "METHOD": {
+          "regex": "^(findUnique|findFirst|findMany|count|findUniqueOrThrow|findFirstOrThrow|aggregate|groupBy)$"
+        }
+      }
+    },
+    {
+      "id": "prisma-write",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["this._prisma.model.post.create({})", "prisma.user.deleteMany({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [{ "kind": "identifier" }, { "kind": "member_expression" }]
+        },
+        "METHOD": {
+          "regex": "^(create|createMany|createManyAndReturn|update|updateMany|delete|deleteMany|upsert)$"
+        }
+      }
+    },
+    {
+      "id": "nestjs-controller",
+      "language": "typescript",
+      "files": ["apps/backend/src/api/routes/**/*.controller.ts"],
+      "rule": {
+        "kind": "class_declaration",
+        "all": [
+          {
+            "any": [
+              {
+                "has": {
+                  "kind": "decorator",
+                  "pattern": "@Controller($PREFIX)"
+                }
+              },
+              {
+                "inside": {
+                  "kind": "export_statement",
+                  "has": {
+                    "kind": "decorator",
+                    "pattern": "@Controller($PREFIX)"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "has": {
+              "field": "name",
+              "pattern": "$CLASS"
+            }
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router",
+        "base": "$PREFIX"
+      },
+      "examples": {
+        "match": ["@Controller('/posts')\nclass PostsController {}"],
+        "noMatch": ["@Injectable()\nclass PostsService {}"]
+      }
+    },
+    {
+      "id": "nestjs-endpoint-path",
+      "language": "typescript",
+      "files": ["apps/backend/src/api/routes/**/*.controller.ts"],
+      "rule": {
+        "kind": "method_definition",
+        "all": [
+          {
+            "follows": {
+              "kind": "decorator",
+              "pattern": "@$M($PATH)",
+              "stopBy": { "not": { "kind": "decorator" } }
+            }
+          },
+          {
+            "has": {
+              "field": "name",
+              "pattern": "$HANDLER"
+            }
+          }
+        ],
+        "inside": {
+          "kind": "class_declaration",
+          "stopBy": "end",
+          "has": {
+            "field": "name",
+            "pattern": "$CLASS"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(Get|Post|Put|Patch|Delete|Head|Options|All)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$CLASS",
+        "method": "$M",
+        "path": "$PATH",
+        "handler": "$HANDLER"
+      },
+      "examples": {
+        "match": ["class PostsController { @Post('/posts') createPost() {} }"],
+        "noMatch": ["class PostsController { @Injectable() helper() {} }"]
+      }
+    },
+    {
+      "id": "nestjs-endpoint-bare",
+      "language": "typescript",
+      "files": ["apps/backend/src/api/routes/**/*.controller.ts"],
+      "rule": {
+        "kind": "method_definition",
+        "all": [
+          {
+            "follows": {
+              "kind": "decorator",
+              "pattern": "@$M()",
+              "stopBy": { "not": { "kind": "decorator" } }
+            }
+          },
+          {
+            "has": {
+              "field": "name",
+              "pattern": "$HANDLER"
+            }
+          }
+        ],
+        "inside": {
+          "kind": "class_declaration",
+          "stopBy": "end",
+          "has": {
+            "field": "name",
+            "pattern": "$CLASS"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(Get|Post|Put|Patch|Delete|Head|Options|All)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$CLASS",
+        "method": "$M",
+        "handler": "$HANDLER"
+      },
+      "examples": {
+        "match": ["class PostsController { @Get() list() {} }"],
+        "noMatch": ["class PostsController { @Injectable() helper() {} }"]
+      }
+    }
+  ]
+}

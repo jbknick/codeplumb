@@ -1,0 +1,146 @@
+{
+  "version": 1,
+  "helpers": [
+    "resolve-names",
+    "const-strings",
+    "mount-graph",
+    "call-return",
+    "fs-routes",
+    "param-flow",
+    "leading-base"
+  ],
+  "passthrough": [
+    "basePath",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "options",
+    "all",
+    "on",
+    "use",
+    "route",
+    "openapi"
+  ],
+  "tablePassthrough": ["alias"],
+  "rules": [
+    {
+      "id": "express-app",
+      "language": "typescript",
+      "when": {
+        "dependency": ["express"]
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "express()"
+          },
+          {
+            "pattern": "Router()"
+          },
+          {
+            "pattern": "express.Router()"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "express"
+        }
+      },
+      "examples": {
+        "match": ["const app = express();", "const r: IRouter = Router();"],
+        "noMatch": ["const app = express.json();"]
+      }
+    },
+    {
+      "id": "express-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["express"]
+      },
+      "rule": {
+        "pattern": "$APP.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|patch|delete|options|all)$"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            },
+            {
+              "kind": "identifier"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "express"
+        }
+      },
+      "examples": {
+        "match": [
+          "app.get('/info', requireHeaders, (req, res) => { res.json(1); });",
+          "app.post('/execute', async (req, res) => {});"
+        ],
+        "noMatch": ["app.use('/x', mw);", "cache.has('k');"]
+      }
+    },
+    {
+      "id": "express-mount",
+      "language": "typescript",
+      "when": {
+        "dependency": ["express"]
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "$PARENT.use($P, $CHILD)"
+          },
+          {
+            "pattern": "$PARENT.use($P, $A, $CHILD)"
+          },
+          {
+            "pattern": "$PARENT.use($P, $A, $B, $CHILD)"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$PARENT",
+        "prefix": "$P",
+        "child": "$CHILD",
+        "data": {
+          "adapter": "express"
+        }
+      },
+      "examples": {
+        "match": ["app.use('/api/font', auth(k), createFontRoutes());"],
+        "noMatch": ["app.use(json());"]
+      },
+      "constraints": {
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

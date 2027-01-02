@@ -1,0 +1,1572 @@
+{
+  "version": 1,
+  "helpers": [
+    "resolve-names",
+    "const-strings",
+    "mount-graph",
+    "call-return",
+    "fs-routes",
+    "param-flow",
+    "leading-base"
+  ],
+  "passthrough": [
+    "basePath",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "options",
+    "all",
+    "on",
+    "use",
+    "route",
+    "openapi"
+  ],
+  "tablePassthrough": ["alias"],
+  "rules": [
+    {
+      "id": "hono-app",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "new Hono($$$A)"
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["const app = new Hono();", "export const users = new Hono().basePath(\"/v1\");"],
+        "noMatch": ["const app = new Elysia();", "const m = new Map();"]
+      }
+    },
+    {
+      "id": "hono-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$APP.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|patch|delete|options|all)$"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            },
+            {
+              "kind": "identifier"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "pathFromChain": true,
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.get(\"/health\", (c) => c.text(\"ok\"));", "app.post(HEALTH_PATH, auth, handler);"],
+        "noMatch": ["app.use(\"/x\", mw);", "cache.has(\"k\");"]
+      }
+    },
+    {
+      "id": "hono-route-on",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$APP.on($MS, $P, $$$H)"
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$MS",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["posts.on([\"PUT\", \"PATCH\"], \"/posts/:id\", async (c) => c.json({}));"],
+        "noMatch": ["posts.get(\"/posts/:id\", showPost);"]
+      }
+    },
+    {
+      "id": "hono-mount",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$PARENT.route($P, $CHILD)"
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$PARENT",
+        "prefix": "$P",
+        "child": "$CHILD",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.route(\"/api\", posts);"],
+        "noMatch": ["app.get(\"/api\", posts);"]
+      }
+    },
+    {
+      "id": "hono-middleware",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$APP.use($P, $$$H)"
+      },
+      "constraints": {
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "middleware",
+        "receiver": "$APP",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.use(\"*\", cors());"],
+        "noMatch": ["app.use(cors());"]
+      }
+    },
+    {
+      "id": "openapi-app",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "pattern": "new OpenAPIHono($$$A)"
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["const app = new OpenAPIHono();", "export const api = new OpenAPIHono({ defaultHook });"],
+        "noMatch": ["const app = new Hono();", "const m = new Map();"]
+      }
+    },
+    {
+      "id": "drizzle-table-sqlite",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "sqliteTable($N, $$$A)"
+          },
+          {
+            "inside": {
+              "kind": "variable_declarator",
+              "inside": {
+                "kind": "lexical_declaration",
+                "inside": {
+                  "any": [
+                    {
+                      "kind": "program"
+                    },
+                    {
+                      "kind": "export_statement",
+                      "inside": {
+                        "kind": "program"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "N": {
+          "kind": "string"
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$N",
+        "binding": true,
+        "data": {
+          "adapter": "drizzle",
+          "name": "@name",
+          "exportName": "@exportName",
+          "symbol": "@symbol",
+          "dialect": "sqlite",
+          "columns": {
+            "keysOf": "$$$A"
+          },
+          "file": "@file",
+          "line": "@line"
+        }
+      },
+      "examples": {
+        "match": ["export const users = sqliteTable(\"users\", { id: text(\"id\") });"],
+        "noMatch": [
+          "function f() { const t = sqliteTable(\"users\", {}); }",
+          "export const t = pgTable(\"t\", {});"
+        ]
+      }
+    },
+    {
+      "id": "drizzle-select-from",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"],
+        "viaWorkspaces": true
+      },
+      "rule": {
+        "pattern": "$S.from($T)"
+      },
+      "constraints": {
+        "S": {
+          "kind": "call_expression"
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "table": "$T"
+      },
+      "examples": {
+        "match": ["db.select().from(posts);"],
+        "noMatch": ["Array.from(posts);"]
+      }
+    },
+    {
+      "id": "drizzle-join",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"],
+        "viaWorkspaces": true
+      },
+      "rule": {
+        "pattern": "$S.$J($T, $$$A)"
+      },
+      "constraints": {
+        "J": {
+          "regex": "^(leftJoin|rightJoin|innerJoin|fullJoin)$"
+        },
+        "S": {
+          "kind": "call_expression"
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "table": "$T"
+      },
+      "examples": {
+        "match": ["db.select().from(posts).innerJoin(users, eq(posts.authorId, users.id));"],
+        "noMatch": ["db.select().from(posts).where(eq(posts.id, 1));"]
+      }
+    },
+    {
+      "id": "drizzle-count",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"],
+        "viaWorkspaces": true
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "$D.$count($T)"
+          },
+          {
+            "pattern": "$D.$count($T, $$$A)"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "read",
+        "table": "$T"
+      },
+      "examples": {
+        "match": ["db.$count(users);", "db.$count(users, eq(users.id, 1));"],
+        "noMatch": ["db.count(users);"]
+      }
+    },
+    {
+      "id": "drizzle-relational-query",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"],
+        "viaWorkspaces": true
+      },
+      "rule": {
+        "pattern": "$D.$Q.$K.$M($$$A)"
+      },
+      "constraints": {
+        "Q": {
+          "regex": "^(query|_query)$"
+        },
+        "M": {
+          "regex": "^(findMany|findFirst)$"
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$K"
+      },
+      "examples": {
+        "match": ["db.query.posts.findMany({ limit: 20 });"],
+        "noMatch": ["db.query.posts.count();", "db.posts.findMany();"]
+      }
+    },
+    {
+      "id": "chi-router",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/go-chi/chi/v5"]
+      },
+      "rule": {
+        "pattern": "chi.NewRouter()"
+      },
+      "emit": {
+        "kind": "router"
+      },
+      "examples": {
+        "match": ["r := chi.NewRouter()"],
+        "noMatch": ["r := mux.NewRouter()"]
+      }
+    },
+    {
+      "id": "chi-verb",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/go-chi/chi/v5"]
+      },
+      "rule": {
+        "pattern": "$R.$M($P, $H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(Get|Post|Put|Patch|Delete|Head|Options)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H"
+      },
+      "examples": {
+        "match": ["r.Get(\"/ping\", ping)", "r.Delete(\"/{id}\", rs.delete)"],
+        "noMatch": ["v := q.Get(\"limit\")", "r.Handle(\"/x\", h)"]
+      }
+    },
+    {
+      "id": "chi-use",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/go-chi/chi/v5"]
+      },
+      "rule": {
+        "pattern": {
+          "context": "func _() { $R.Use($$$H) }",
+          "selector": "call_expression"
+        }
+      },
+      "emit": {
+        "kind": "middleware",
+        "receiver": "$R",
+        "handler": "$$$H"
+      },
+      "examples": {
+        "match": ["r.Use(middleware.Logger)", "r.Use(a, b)"],
+        "noMatch": ["r.Useful(a)"]
+      }
+    },
+    {
+      "id": "gin-engine",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/gin-gonic/gin"]
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "gin.Default()"
+          },
+          {
+            "pattern": "gin.New()"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router"
+      },
+      "examples": {
+        "match": ["r := gin.Default()", "r := gin.New()"],
+        "noMatch": ["r := echo.New()"]
+      }
+    },
+    {
+      "id": "gin-verb",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/gin-gonic/gin"]
+      },
+      "rule": {
+        "pattern": "$R.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H"
+      },
+      "examples": {
+        "match": ["r.GET(\"/ping\", ping)", "g.POST(\"/\", auth, create)"],
+        "noMatch": ["r.Get(\"/ping\", ping)"]
+      }
+    },
+    {
+      "id": "gin-use",
+      "language": "go",
+      "when": {
+        "dependency": ["github.com/gin-gonic/gin"]
+      },
+      "rule": {
+        "pattern": {
+          "context": "func _() { $R.Use($$$H) }",
+          "selector": "call_expression"
+        }
+      },
+      "emit": {
+        "kind": "middleware",
+        "receiver": "$R",
+        "handler": "$$$H"
+      },
+      "examples": {
+        "match": ["v1.Use(requireToken)"],
+        "noMatch": ["v1.Used(requireToken)"]
+      }
+    },
+    {
+      "id": "fetch-get",
+      "language": "typescript",
+      "rule": {
+        "all": [
+          {
+            "pattern": "fetch($URL)"
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "all": [
+                  {
+                    "nthChild": 1
+                  },
+                  {
+                    "any": [
+                      {
+                        "kind": "string"
+                      },
+                      {
+                        "kind": "template_string"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "not": {
+              "any": [
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "any": [
+                          {
+                            "kind": "function_declaration"
+                          },
+                          {
+                            "kind": "function_expression"
+                          },
+                          {
+                            "kind": "generator_function"
+                          },
+                          {
+                            "kind": "generator_function_declaration"
+                          },
+                          {
+                            "kind": "arrow_function"
+                          },
+                          {
+                            "kind": "method_definition"
+                          }
+                        ],
+                        "has": {
+                          "field": "parameters",
+                          "has": {
+                            "any": [
+                              {
+                                "kind": "required_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "any": [
+                                    {
+                                      "regex": "^fetch$",
+                                      "kind": "identifier"
+                                    },
+                                    {
+                                      "kind": "object_pattern",
+                                      "has": {
+                                        "any": [
+                                          {
+                                            "kind": "shorthand_property_identifier_pattern",
+                                            "regex": "^fetch$"
+                                          },
+                                          {
+                                            "kind": "pair_pattern",
+                                            "has": {
+                                              "field": "value",
+                                              "regex": "^fetch$"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "kind": "optional_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "regex": "^fetch$"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "kind": "arrow_function",
+                        "has": {
+                          "field": "parameter",
+                          "regex": "^fetch$"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "kind": "program"
+                      },
+                      {
+                        "kind": "statement_block"
+                      }
+                    ],
+                    "has": {
+                      "any": [
+                        {
+                          "kind": "function_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "kind": "class_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "any": [
+                            {
+                              "kind": "lexical_declaration"
+                            },
+                            {
+                              "kind": "variable_declaration"
+                            }
+                          ],
+                          "has": {
+                            "kind": "variable_declarator",
+                            "has": {
+                              "field": "name",
+                              "any": [
+                                {
+                                  "regex": "^fetch$",
+                                  "kind": "identifier"
+                                },
+                                {
+                                  "kind": "object_pattern",
+                                  "has": {
+                                    "any": [
+                                      {
+                                        "kind": "shorthand_property_identifier_pattern",
+                                        "regex": "^fetch$"
+                                      },
+                                      {
+                                        "kind": "pair_pattern",
+                                        "has": {
+                                          "field": "value",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "kind": "export_statement",
+                          "has": {
+                            "field": "declaration",
+                            "any": [
+                              {
+                                "kind": "function_declaration",
+                                "has": {
+                                  "field": "name",
+                                  "regex": "^fetch$"
+                                }
+                              },
+                              {
+                                "any": [
+                                  {
+                                    "kind": "lexical_declaration"
+                                  },
+                                  {
+                                    "kind": "variable_declaration"
+                                  }
+                                ],
+                                "has": {
+                                  "kind": "variable_declarator",
+                                  "has": {
+                                    "field": "name",
+                                    "any": [
+                                      {
+                                        "regex": "^fetch$",
+                                        "kind": "identifier"
+                                      },
+                                      {
+                                        "kind": "object_pattern",
+                                        "has": {
+                                          "any": [
+                                            {
+                                              "kind": "shorthand_property_identifier_pattern",
+                                              "regex": "^fetch$"
+                                            },
+                                            {
+                                              "kind": "pair_pattern",
+                                              "has": {
+                                                "field": "value",
+                                                "regex": "^fetch$"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "kind": "import_statement",
+                          "has": {
+                            "kind": "import_clause",
+                            "has": {
+                              "any": [
+                                {
+                                  "kind": "identifier",
+                                  "regex": "^fetch$"
+                                },
+                                {
+                                  "kind": "namespace_import",
+                                  "has": {
+                                    "kind": "identifier",
+                                    "regex": "^fetch$"
+                                  }
+                                },
+                                {
+                                  "kind": "named_imports",
+                                  "has": {
+                                    "kind": "import_specifier",
+                                    "any": [
+                                      {
+                                        "has": {
+                                          "field": "alias",
+                                          "regex": "^fetch$"
+                                        }
+                                      },
+                                      {
+                                        "not": {
+                                          "has": {
+                                            "field": "alias",
+                                            "kind": "identifier"
+                                          }
+                                        },
+                                        "has": {
+                                          "field": "name",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "any": [
+                {
+                  "all": [
+                    {
+                      "regex": "^[\"'`]"
+                    },
+                    {
+                      "not": {
+                        "regex": "^`\\$\\{"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "regex": "^`\\$\\{(process\\.env|import\\.meta\\.env)\\.[A-Za-z_][A-Za-z0-9_]*\\}/"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "=GET",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "fetch(\"/api/users\");",
+          "fetch(`/api/users/${id}`);",
+          "fetch(`${process.env.API_URL}/api/users`);"
+        ],
+        "noMatch": [
+          "fetch(url);",
+          "client.fetch(\"/api/users\");",
+          "fetch(`${base}/users`);",
+          "function fetch(p: string) { return p; }\nfetch(\"/api/users\");",
+          "import { fetch } from \"./myfetch\";\nfetch(\"/api/users\");",
+          "import fetch from \"./myfetch\";\nfetch(\"/api/users\");",
+          "import * as fetch from \"./myfetch\";\nfetch(\"/api/users\");",
+          "const { fetch } = require(\"./myfetch\");\nfetch(\"/api/users\");",
+          "function load(fetch: Fetcher) {\n  fetch(\"/api/users\");\n}",
+          "const load = (fetch) => fetch(\"/api/users\");"
+        ]
+      }
+    },
+    {
+      "id": "fetch-method",
+      "language": "typescript",
+      "rule": {
+        "all": [
+          {
+            "pattern": "fetch($URL, $OPTS)"
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "all": [
+                  {
+                    "nthChild": 1
+                  },
+                  {
+                    "any": [
+                      {
+                        "kind": "string"
+                      },
+                      {
+                        "kind": "template_string"
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^method$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$M"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "not": {
+              "any": [
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "any": [
+                          {
+                            "kind": "function_declaration"
+                          },
+                          {
+                            "kind": "function_expression"
+                          },
+                          {
+                            "kind": "generator_function"
+                          },
+                          {
+                            "kind": "generator_function_declaration"
+                          },
+                          {
+                            "kind": "arrow_function"
+                          },
+                          {
+                            "kind": "method_definition"
+                          }
+                        ],
+                        "has": {
+                          "field": "parameters",
+                          "has": {
+                            "any": [
+                              {
+                                "kind": "required_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "any": [
+                                    {
+                                      "regex": "^fetch$",
+                                      "kind": "identifier"
+                                    },
+                                    {
+                                      "kind": "object_pattern",
+                                      "has": {
+                                        "any": [
+                                          {
+                                            "kind": "shorthand_property_identifier_pattern",
+                                            "regex": "^fetch$"
+                                          },
+                                          {
+                                            "kind": "pair_pattern",
+                                            "has": {
+                                              "field": "value",
+                                              "regex": "^fetch$"
+                                            }
+                                          }
+                                        ]
+                                      }
+                                    }
+                                  ]
+                                }
+                              },
+                              {
+                                "kind": "optional_parameter",
+                                "has": {
+                                  "field": "pattern",
+                                  "regex": "^fetch$"
+                                }
+                              }
+                            ]
+                          }
+                        }
+                      },
+                      {
+                        "kind": "arrow_function",
+                        "has": {
+                          "field": "parameter",
+                          "regex": "^fetch$"
+                        }
+                      }
+                    ]
+                  }
+                },
+                {
+                  "inside": {
+                    "stopBy": "end",
+                    "any": [
+                      {
+                        "kind": "program"
+                      },
+                      {
+                        "kind": "statement_block"
+                      }
+                    ],
+                    "has": {
+                      "any": [
+                        {
+                          "kind": "function_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "kind": "class_declaration",
+                          "has": {
+                            "field": "name",
+                            "regex": "^fetch$"
+                          }
+                        },
+                        {
+                          "any": [
+                            {
+                              "kind": "lexical_declaration"
+                            },
+                            {
+                              "kind": "variable_declaration"
+                            }
+                          ],
+                          "has": {
+                            "kind": "variable_declarator",
+                            "has": {
+                              "field": "name",
+                              "any": [
+                                {
+                                  "regex": "^fetch$",
+                                  "kind": "identifier"
+                                },
+                                {
+                                  "kind": "object_pattern",
+                                  "has": {
+                                    "any": [
+                                      {
+                                        "kind": "shorthand_property_identifier_pattern",
+                                        "regex": "^fetch$"
+                                      },
+                                      {
+                                        "kind": "pair_pattern",
+                                        "has": {
+                                          "field": "value",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "kind": "export_statement",
+                          "has": {
+                            "field": "declaration",
+                            "any": [
+                              {
+                                "kind": "function_declaration",
+                                "has": {
+                                  "field": "name",
+                                  "regex": "^fetch$"
+                                }
+                              },
+                              {
+                                "any": [
+                                  {
+                                    "kind": "lexical_declaration"
+                                  },
+                                  {
+                                    "kind": "variable_declaration"
+                                  }
+                                ],
+                                "has": {
+                                  "kind": "variable_declarator",
+                                  "has": {
+                                    "field": "name",
+                                    "any": [
+                                      {
+                                        "regex": "^fetch$",
+                                        "kind": "identifier"
+                                      },
+                                      {
+                                        "kind": "object_pattern",
+                                        "has": {
+                                          "any": [
+                                            {
+                                              "kind": "shorthand_property_identifier_pattern",
+                                              "regex": "^fetch$"
+                                            },
+                                            {
+                                              "kind": "pair_pattern",
+                                              "has": {
+                                                "field": "value",
+                                                "regex": "^fetch$"
+                                              }
+                                            }
+                                          ]
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              }
+                            ]
+                          }
+                        },
+                        {
+                          "kind": "import_statement",
+                          "has": {
+                            "kind": "import_clause",
+                            "has": {
+                              "any": [
+                                {
+                                  "kind": "identifier",
+                                  "regex": "^fetch$"
+                                },
+                                {
+                                  "kind": "namespace_import",
+                                  "has": {
+                                    "kind": "identifier",
+                                    "regex": "^fetch$"
+                                  }
+                                },
+                                {
+                                  "kind": "named_imports",
+                                  "has": {
+                                    "kind": "import_specifier",
+                                    "any": [
+                                      {
+                                        "has": {
+                                          "field": "alias",
+                                          "regex": "^fetch$"
+                                        }
+                                      },
+                                      {
+                                        "not": {
+                                          "has": {
+                                            "field": "alias",
+                                            "kind": "identifier"
+                                          }
+                                        },
+                                        "has": {
+                                          "field": "name",
+                                          "regex": "^fetch$"
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "URL": {
+          "all": [
+            {
+              "any": [
+                {
+                  "kind": "string"
+                },
+                {
+                  "kind": "template_string"
+                }
+              ]
+            },
+            {
+              "any": [
+                {
+                  "all": [
+                    {
+                      "regex": "^[\"'`]"
+                    },
+                    {
+                      "not": {
+                        "regex": "^`\\$\\{"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "regex": "^`\\$\\{(process\\.env|import\\.meta\\.env)\\.[A-Za-z_][A-Za-z0-9_]*\\}/"
+                }
+              ]
+            }
+          ]
+        },
+        "M": {
+          "kind": "string"
+        }
+      },
+      "emit": {
+        "kind": "request",
+        "method": "$M",
+        "path": "$URL"
+      },
+      "examples": {
+        "match": [
+          "fetch(\"/api/users\", { method: \"POST\" });",
+          "fetch(`/api/users/${id}`, { headers, method: \"delete\", body });"
+        ],
+        "noMatch": [
+          "fetch(\"/api/users\", { headers });",
+          "fetch(\"/api/users\", { method });",
+          "fetch(url, { method: \"POST\" });",
+          "function fetch(p: string) { return p; }\nfetch(\"/api/users\", { method: \"POST\" });",
+          "import { fetch } from \"./myfetch\";\nfetch(\"/api/users\", { method: \"POST\" });",
+          "import fetch from \"./myfetch\";\nfetch(\"/api/users\", { method: \"POST\" });",
+          "import * as fetch from \"./myfetch\";\nfetch(\"/api/users\", { method: \"POST\" });",
+          "const { fetch } = require(\"./myfetch\");\nfetch(\"/api/users\", { method: \"POST\" });",
+          "function load(fetch: Fetcher) {\n  fetch(\"/api/users\", { method: \"POST\" });\n}",
+          "const load = (fetch) => fetch(\"/api/users\", { method: \"POST\" });"
+        ]
+      }
+    },
+    {
+      "id": "openapi-mount",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "pattern": "$PARENT.route($P, $CHILD)"
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$PARENT",
+        "prefix": "$P",
+        "child": "$CHILD",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.route(\"/admin\", admin);", "api.route(\"/v1\", users);"],
+        "noMatch": ["app.get(\"/admin\", handler);", "router.use(\"/x\", mw);"]
+      }
+    },
+    {
+      "id": "openapi-route-plain",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "pattern": "$APP.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|patch|delete|options|all)$"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            },
+            {
+              "kind": "identifier"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "pathFromChain": true,
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.get(\"/health\", (c) => c.text(\"ok\"));", "app.post(HEALTH_PATH, auth, handler);"],
+        "noMatch": ["app.use(\"/x\", mw);", "cache.has(\"k\");", "app.openapi(route, handler);"]
+      }
+    },
+    {
+      "id": "next-route-fn",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx"],
+      "rule": {
+        "pattern": "export function $M($$$A) { $$$B }"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export function POST() { return 1; }"],
+        "noMatch": ["export function helper() { return 1; }"]
+      }
+    },
+    {
+      "id": "next-route-const",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx"],
+      "rule": {
+        "pattern": "export const $M = $$$V"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const DELETE = withAuth(handler);"],
+        "noMatch": ["export const dynamic = \"force-dynamic\";"]
+      }
+    },
+    {
+      "id": "next-route-reexport",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "export_specifier"
+        },
+        "not": {
+          "precedes": {
+            "kind": "identifier"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export { GET };", "export { POST, OPTIONS };"],
+        "noMatch": ["export { helper };", "import { GET } from \"./x\";"]
+      }
+    },
+    {
+      "id": "openapi-route-registered",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@hono/zod-openapi"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "createRoute($CFG)"
+          },
+          {
+            "inside": {
+              "kind": "variable_declarator",
+              "has": {
+                "field": "name",
+                "pattern": "$NAME"
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^method$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$M"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "arguments",
+              "has": {
+                "kind": "object",
+                "has": {
+                  "kind": "pair",
+                  "all": [
+                    {
+                      "has": {
+                        "field": "key",
+                        "regex": "^path$"
+                      }
+                    },
+                    {
+                      "has": {
+                        "field": "value",
+                        "pattern": "$P"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "inside": {
+              "stopBy": "end",
+              "precedes": {
+                "stopBy": "end",
+                "kind": "export_statement",
+                "has": {
+                  "kind": "function_declaration",
+                  "has": {
+                    "stopBy": "end",
+                    "pattern": "$APP.openapi($NAME, $H)"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "kind": "string"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": [
+          "const getRoute = createRoute({ method: \"get\", path: \"/{id}\", responses: {} });\nexport function registerGet(api: Api) {\n  return api.openapi(getRoute, async (c) => c.json({}));\n}"
+        ],
+        "noMatch": [
+          "const unused = createRoute({ method: \"get\", path: \"/users\", responses: {} });\nexport function f() { return 1; }"
+        ]
+      }
+    },
+    {
+      "id": "drizzle-write",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"],
+        "viaWorkspaces": true
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "$D.$M($T)"
+          },
+          {
+            "pattern": "$D.$M($T, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(insert|update|delete)$"
+        },
+        "D": {
+          "regex": "^(.*\\.)?([a-zA-Z]*[dD]b|[a-zA-Z]*[tT]x|trx)$"
+        }
+      },
+      "emit": {
+        "kind": "write",
+        "table": "$T"
+      },
+      "examples": {
+        "match": ["db.insert(posts);", "tx.update(schema.users);", "db.delete(posts);"],
+        "noMatch": ["db.select(posts);", "seen.delete(key);"]
+      }
+    },
+    {
+      "id": "next-route-destructured",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "shorthand_property_identifier_pattern",
+        "inside": {
+          "kind": "object_pattern",
+          "inside": {
+            "kind": "variable_declarator",
+            "inside": {
+              "kind": "lexical_declaration",
+              "inside": {
+                "kind": "export_statement"
+              }
+            }
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const { GET, POST } = handlers;"],
+        "noMatch": ["const { GET } = handlers;"]
+      }
+    }
+  ]
+}
