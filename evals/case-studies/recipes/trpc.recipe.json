@@ -1,0 +1,613 @@
+{
+  "version": 1,
+  "helpers": [
+    "call-return",
+    "const-strings",
+    "fs-routes",
+    "method-classes",
+    "model-naming",
+    "mount-graph",
+    "param-flow",
+    "resolve-names",
+    "text-rules"
+  ],
+  "passthrough": [
+    "input",
+    "output",
+    "use",
+    "meta",
+    "basePath",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "options",
+    "all",
+    "on",
+    "route",
+    "openapi"
+  ],
+  "methods": {
+    "read": [
+      "findUnique",
+      "findFirst",
+      "findMany",
+      "count",
+      "findUniqueOrThrow",
+      "findFirstOrThrow",
+      "aggregate",
+      "groupBy"
+    ],
+    "write": [
+      "create",
+      "createMany",
+      "createManyAndReturn",
+      "update",
+      "updateMany",
+      "delete",
+      "deleteMany",
+      "upsert"
+    ]
+  },
+  "rules": [
+    {
+      "id": "prisma-model",
+      "language": "text",
+      "files": ["**/*.prisma"],
+      "rule": {
+        "regex": "^model (\\w+) \\{"
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$1",
+        "model": "$1"
+      },
+      "examples": {
+        "match": ["model Envelope {\n  id String\n}"],
+        "noMatch": ["enum Role {\n  ADMIN\n}"]
+      }
+    },
+    {
+      "id": "prisma-read",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.findMany({})", "tx.user.findUnique({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(findUnique|findFirst|findMany|count|findUniqueOrThrow|findFirstOrThrow|aggregate|groupBy)$"
+        }
+      },
+      "when": {
+        "dependency": ["@prisma/client", "prisma"]
+      }
+    },
+    {
+      "id": "prisma-write",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.create({})", "tx.user.deleteMany({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(create|createMany|createManyAndReturn|update|updateMany|delete|deleteMany|upsert)$"
+        }
+      },
+      "when": {
+        "dependency": ["@prisma/client", "prisma"]
+      }
+    },
+    {
+      "id": "next-route-fn",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "function_declaration",
+          "field": "name",
+          "inside": {
+            "kind": "export_statement"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": [
+          "export async function GET(r: Request): Promise<Response> { return x; }",
+          "export function POST() { return 2; }"
+        ],
+        "noMatch": ["async function GET() {}", "export function helper() {}"]
+      }
+    },
+    {
+      "id": "next-route-destructured",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "shorthand_property_identifier_pattern",
+        "inside": {
+          "kind": "object_pattern",
+          "inside": {
+            "kind": "variable_declarator",
+            "inside": {
+              "kind": "lexical_declaration",
+              "inside": {
+                "kind": "export_statement"
+              }
+            }
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const { GET, POST } = handlers;"],
+        "noMatch": ["const { GET } = handlers;"]
+      }
+    },
+    {
+      "id": "next-route-reexport",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "export_specifier"
+        },
+        "not": {
+          "precedes": {
+            "kind": "identifier"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export { GET };", "export { POST, OPTIONS };"],
+        "noMatch": ["export { helper };", "import { GET } from \"./x\";"]
+      }
+    },
+    {
+      "id": "express-app",
+      "language": "typescript",
+      "when": {
+        "dependency": ["express"]
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "express()"
+          },
+          {
+            "pattern": "Router()"
+          },
+          {
+            "pattern": "express.Router()"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "express"
+        }
+      },
+      "examples": {
+        "match": ["const app = express();", "const r: IRouter = Router();"],
+        "noMatch": ["const app = express.json();"]
+      },
+      "files": ["examples/**/*.ts", "examples/**/*.tsx"]
+    },
+    {
+      "id": "express-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["express"]
+      },
+      "rule": {
+        "pattern": "$APP.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|patch|delete|options|all)$"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            },
+            {
+              "kind": "identifier"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "express"
+        }
+      },
+      "examples": {
+        "match": [
+          "app.get('/info', requireHeaders, (req, res) => { res.json(1); });",
+          "app.post('/execute', async (req, res) => {});"
+        ],
+        "noMatch": ["app.use('/x', mw);", "cache.has('k');"]
+      },
+      "files": ["examples/**/*.ts", "examples/**/*.tsx"]
+    },
+    {
+      "id": "trpc-express-handler",
+      "language": "typescript",
+      "files": ["examples/**/*.ts", "examples/**/*.tsx"],
+      "when": {
+        "dependency": ["express"]
+      },
+      "rule": {
+        "pattern": "$R.use($P, $H)"
+      },
+      "constraints": {
+        "P": {
+          "kind": "string"
+        },
+        "H": {
+          "regex": "createExpressMiddleware\\("
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "=ALL",
+        "path": "$P",
+        "handler": "$H",
+        "data": {
+          "adapter": "express"
+        }
+      },
+      "examples": {
+        "match": ["app.use('/trpc', createExpressMiddleware({ router: appRouter }));"],
+        "noMatch": ["app.use('/static', serve());"]
+      }
+    },
+    {
+      "id": "fastify-app",
+      "language": "typescript",
+      "files": ["examples/**/*.ts", "examples/**/*.tsx"],
+      "when": {
+        "dependency": ["fastify"]
+      },
+      "rule": {
+        "pattern": "fastify($$$A)"
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "fastify"
+        }
+      },
+      "examples": {
+        "match": ["const server = fastify({ logger: dev });"],
+        "noMatch": ["const s = http.createServer();"]
+      }
+    },
+    {
+      "id": "fastify-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["fastify"]
+      },
+      "rule": {
+        "pattern": "$APP.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|patch|delete|options|all)$"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            },
+            {
+              "kind": "identifier"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "fastify"
+        }
+      },
+      "examples": {
+        "match": [
+          "app.get('/info', requireHeaders, (req, res) => { res.json(1); });",
+          "app.post('/execute', async (req, res) => {});"
+        ],
+        "noMatch": ["app.use('/x', mw);", "cache.has('k');"]
+      },
+      "files": ["examples/**/*.ts", "examples/**/*.tsx"]
+    },
+    {
+      "id": "drizzle-table-pg",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"]
+      },
+      "rule": {
+        "all": [
+          {
+            "pattern": "pgTable($N, $$$A)"
+          },
+          {
+            "inside": {
+              "kind": "variable_declarator",
+              "inside": {
+                "kind": "lexical_declaration",
+                "inside": {
+                  "any": [
+                    {
+                      "kind": "program"
+                    },
+                    {
+                      "kind": "export_statement",
+                      "inside": {
+                        "kind": "program"
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      "constraints": {
+        "N": {
+          "kind": "string"
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$N",
+        "binding": true,
+        "data": {
+          "adapter": "drizzle",
+          "name": "@name",
+          "exportName": "@exportName",
+          "symbol": "@symbol",
+          "dialect": "pg",
+          "columns": {
+            "keysOf": "$$$A"
+          },
+          "file": "@file",
+          "line": "@line"
+        }
+      },
+      "examples": {
+        "match": ["export const users = pgTable(\"users\", { id: text(\"id\") });"],
+        "noMatch": [
+          "function f() { const t = pgTable(\"users\", {}); }",
+          "export const t = mysqlTable(\"t\", {});"
+        ]
+      }
+    },
+    {
+      "id": "drizzle-relational-query",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"],
+        "viaWorkspaces": true
+      },
+      "rule": {
+        "pattern": "$D.$Q.$K.$M($$$A)"
+      },
+      "constraints": {
+        "Q": {
+          "regex": "^(query|_query)$"
+        },
+        "M": {
+          "regex": "^(findMany|findFirst)$"
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$K"
+      },
+      "examples": {
+        "match": ["db.query.posts.findMany({ limit: 20 });"],
+        "noMatch": ["db.query.posts.count();", "db.posts.findMany();"]
+      }
+    },
+    {
+      "id": "drizzle-write",
+      "language": "typescript",
+      "when": {
+        "dependency": ["drizzle-orm"],
+        "viaWorkspaces": true
+      },
+      "rule": {
+        "any": [
+          {
+            "pattern": "$D.$M($T)"
+          },
+          {
+            "pattern": "$D.$M($T, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(insert|update|delete)$"
+        },
+        "D": {
+          "regex": "^(.*\\.)?([a-zA-Z]*[dD]b|[a-zA-Z]*[tT]x|trx)$"
+        }
+      },
+      "emit": {
+        "kind": "write",
+        "table": "$T"
+      },
+      "examples": {
+        "match": ["db.insert(posts);", "tx.update(schema.users);", "db.delete(posts);"],
+        "noMatch": ["db.select(posts);", "seen.delete(key);"]
+      }
+    },
+    {
+      "id": "tanstack-file-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createFileRoute($ID)($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "id": "$ID",
+        "options": "$OPTS"
+      },
+      "examples": {
+        "match": ["export const Route = createFileRoute(\"/posts/$postId\")({ component: PostPage });"],
+        "noMatch": ["const r = createRootRoute({ component: Root });"]
+      },
+      "files": ["examples/**/src/routes/**", "www/src/routes/**"]
+    },
+    {
+      "id": "tanstack-root-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createRootRoute($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "options": "$OPTS",
+        "root": true
+      },
+      "examples": {
+        "match": ["export const Route = createRootRoute({ component: RootLayout });"],
+        "noMatch": ["export const Route = createFileRoute(\"/\")({});"]
+      },
+      "files": ["examples/**/src/routes/**", "www/src/routes/**"]
+    },
+    {
+      "id": "tanstack-root-route-with-context",
+      "language": "typescript",
+      "when": {
+        "dependency": ["@tanstack/react-router", "@tanstack/react-start"]
+      },
+      "rule": {
+        "pattern": "createRootRouteWithContext<$T>()($OPTS)"
+      },
+      "emit": {
+        "kind": "fileRoute",
+        "convention": "tanstack-router",
+        "options": "$OPTS",
+        "root": true
+      },
+      "examples": {
+        "match": ["export const Route = createRootRouteWithContext<Ctx>()({ component: RootLayout });"],
+        "noMatch": ["export const Route = createRootRoute({ component: RootLayout });"]
+      },
+      "files": ["examples/**/src/routes/**", "www/src/routes/**"]
+    }
+  ]
+}

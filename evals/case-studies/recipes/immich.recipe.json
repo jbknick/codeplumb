@@ -1,0 +1,329 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "const-strings", "mount-graph"],
+  "rules": [
+    {
+      "id": "nestjs-controller",
+      "language": "typescript",
+      "files": ["server/src/controllers/**/*.controller.ts"],
+      "rule": {
+        "kind": "class_declaration",
+        "all": [
+          {
+            "any": [
+              {
+                "has": {
+                  "kind": "decorator",
+                  "pattern": "@Controller($PREFIX)"
+                }
+              },
+              {
+                "inside": {
+                  "kind": "export_statement",
+                  "has": {
+                    "kind": "decorator",
+                    "pattern": "@Controller($PREFIX)"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "has": {
+              "field": "name",
+              "pattern": "$CLASS"
+            }
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router",
+        "base": "$PREFIX"
+      },
+      "examples": {
+        "match": ["@Controller('/posts')\nclass PostsController {}"],
+        "noMatch": ["@Injectable()\nclass PostsService {}"]
+      }
+    },
+    {
+      "id": "nestjs-controller-bare",
+      "language": "typescript",
+      "files": ["server/src/controllers/**/*.controller.ts"],
+      "rule": {
+        "kind": "class_declaration",
+        "all": [
+          {
+            "any": [
+              {
+                "has": {
+                  "kind": "decorator",
+                  "pattern": "@Controller()"
+                }
+              },
+              {
+                "inside": {
+                  "kind": "export_statement",
+                  "has": {
+                    "kind": "decorator",
+                    "pattern": "@Controller()"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "has": {
+              "field": "name",
+              "pattern": "$CLASS"
+            }
+          }
+        ]
+      },
+      "emit": {
+        "kind": "router"
+      },
+      "examples": {
+        "match": ["@Controller()\nclass AppController {}"],
+        "noMatch": ["@Controller('a')\nclass A {}"]
+      }
+    },
+    {
+      "id": "nestjs-endpoint-path",
+      "language": "typescript",
+      "files": ["server/src/controllers/**/*.controller.ts"],
+      "rule": {
+        "kind": "method_definition",
+        "all": [
+          {
+            "follows": {
+              "kind": "decorator",
+              "pattern": "@$M($PATH)",
+              "stopBy": {
+                "not": {
+                  "any": [
+                    {
+                      "kind": "decorator"
+                    },
+                    {
+                      "kind": "comment"
+                    }
+                  ]
+                }
+              },
+              "regex": "^@(Get|Post|Put|Patch|Delete|Head|Options|All)\\("
+            }
+          },
+          {
+            "has": {
+              "field": "name",
+              "pattern": "$HANDLER"
+            }
+          }
+        ],
+        "inside": {
+          "kind": "class_declaration",
+          "stopBy": "end",
+          "has": {
+            "field": "name",
+            "pattern": "$CLASS"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(Get|Post|Put|Patch|Delete|Head|Options|All)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$CLASS",
+        "method": "$M",
+        "path": "$PATH",
+        "handler": "$HANDLER"
+      },
+      "examples": {
+        "match": [
+          "class PostsController { @Post('/posts') createPost() {} }",
+          "class A { @Get(':id') @Authenticated({ permission: 1 }) get() {} }"
+        ],
+        "noMatch": ["class PostsController { @Injectable() helper() {} }"]
+      }
+    },
+    {
+      "id": "nestjs-endpoint-bare",
+      "language": "typescript",
+      "files": ["server/src/controllers/**/*.controller.ts"],
+      "rule": {
+        "kind": "method_definition",
+        "all": [
+          {
+            "follows": {
+              "kind": "decorator",
+              "pattern": "@$M()",
+              "stopBy": {
+                "not": {
+                  "any": [
+                    {
+                      "kind": "decorator"
+                    },
+                    {
+                      "kind": "comment"
+                    }
+                  ]
+                }
+              },
+              "regex": "^@(Get|Post|Put|Patch|Delete|Head|Options|All)\\("
+            }
+          },
+          {
+            "has": {
+              "field": "name",
+              "pattern": "$HANDLER"
+            }
+          }
+        ],
+        "inside": {
+          "kind": "class_declaration",
+          "stopBy": "end",
+          "has": {
+            "field": "name",
+            "pattern": "$CLASS"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(Get|Post|Put|Patch|Delete|Head|Options|All)$"
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$CLASS",
+        "method": "$M",
+        "handler": "$HANDLER"
+      },
+      "examples": {
+        "match": [
+          "class PostsController { @Get() list() {} }",
+          "class A { @Get() @Authenticated({ permission: 1 }) get() {} }"
+        ],
+        "noMatch": ["class PostsController { @Injectable() helper() {} }"]
+      }
+    },
+    {
+      "id": "immich-table",
+      "language": "typescript",
+      "files": ["server/src/schema/tables/**/*.ts"],
+      "rule": {
+        "pattern": "@Table($N)",
+        "kind": "decorator"
+      },
+      "constraints": {
+        "N": {
+          "kind": "string"
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$N",
+        "model": "@class"
+      },
+      "examples": {
+        "match": ["@Table('album')\nexport class AlbumTable {}"],
+        "noMatch": ["@Injectable()\nclass A {}"]
+      }
+    },
+    {
+      "id": "immich-table-object",
+      "language": "typescript",
+      "files": ["server/src/schema/tables/**/*.ts"],
+      "rule": {
+        "pattern": "@Table({ $$$A })",
+        "kind": "decorator",
+        "has": {
+          "kind": "pair",
+          "stopBy": "end",
+          "all": [
+            {
+              "has": {
+                "field": "key",
+                "regex": "^name$"
+              }
+            },
+            {
+              "has": {
+                "field": "value",
+                "pattern": "$N"
+              }
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$N",
+        "model": "@class"
+      },
+      "examples": {
+        "match": ["@Table({ name: 'album' })\nexport class AlbumTable {}"],
+        "noMatch": ["@Injectable()\nclass A {}"]
+      }
+    },
+    {
+      "id": "kysely-read",
+      "language": "typescript",
+      "files": ["server/src/**/*.ts"],
+      "rule": {
+        "any": [
+          {
+            "pattern": "$D.$M($T)"
+          },
+          {
+            "pattern": "$D.$M($T, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(selectFrom|innerJoin|leftJoin|rightJoin|fullJoin)$"
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "table": "$T"
+      },
+      "examples": {
+        "match": ["db.selectFrom('asset').selectAll()"],
+        "noMatch": ["a.b('asset')"]
+      }
+    },
+    {
+      "id": "kysely-write",
+      "language": "typescript",
+      "files": ["server/src/**/*.ts"],
+      "rule": {
+        "any": [
+          {
+            "pattern": "$D.$M($T)"
+          },
+          {
+            "pattern": "$D.$M($T, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(insertInto|updateTable|deleteFrom|mergeInto)$"
+        }
+      },
+      "emit": {
+        "kind": "write",
+        "table": "$T"
+      },
+      "examples": {
+        "match": ["db.insertInto('asset').values(v)"],
+        "noMatch": ["a.b('asset')"]
+      }
+    }
+  ]
+}

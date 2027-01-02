@@ -1,0 +1,96 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "const-strings", "mount-graph", "call-return", "param-flow"],
+  "passthrough": ["use", "transform"],
+  "rules": [
+    {
+      "id": "mcp-server",
+      "language": "typescript",
+      "files": ["ts/src/**/*.ts", "ts/examples/**/*.ts"],
+      "rule": {
+        "pattern": "new FastMCP($$$A)"
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "fastmcp"
+        }
+      },
+      "examples": {
+        "match": ["const server = new FastMCP({ name: 'x' });"],
+        "noMatch": ["const app = new FastMCPApp({ name: 'x' });"]
+      }
+    },
+    {
+      "id": "mcp-tool",
+      "language": "typescript",
+      "files": ["ts/src/**/*.ts", "ts/examples/**/*.ts"],
+      "rule": {
+        "pattern": "$R.tool({ $$$B, name: $N, $$$C }, $H)"
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "=TOOL",
+        "path": "$N",
+        "handler": "$H",
+        "data": {
+          "adapter": "fastmcp"
+        }
+      },
+      "examples": {
+        "match": ["server.tool({ name: 'add_note', description: 'x' }, ({ id }) => id);"],
+        "noMatch": ["server.tool(config, handler);"]
+      }
+    },
+    {
+      "id": "mcp-resource",
+      "language": "typescript",
+      "files": ["ts/src/**/*.ts", "ts/examples/**/*.ts"],
+      "rule": {
+        "pattern": "$R.resource({ $$$B, uri: $N, $$$C }, $H)"
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "=RESOURCE",
+        "path": "$N",
+        "handler": "$H",
+        "data": {
+          "adapter": "fastmcp"
+        }
+      },
+      "examples": {
+        "match": ["server.resource({ name: 'all', uri: 'notes://all', mimeType: 'x' }, () => 1);"],
+        "noMatch": ["server.resource(config, handler);"]
+      },
+      "constraints": {
+        "N": {
+          "kind": "string"
+        }
+      }
+    },
+    {
+      "id": "mcp-prompt",
+      "language": "typescript",
+      "files": ["ts/src/**/*.ts", "ts/examples/**/*.ts"],
+      "rule": {
+        "pattern": "$R.prompt({ $$$B, name: $N, $$$C }, $H)"
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$R",
+        "method": "=PROMPT",
+        "path": "$N",
+        "handler": "$H",
+        "data": {
+          "adapter": "fastmcp"
+        }
+      },
+      "examples": {
+        "match": ["server.prompt({ name: 'sum', description: 'x' }, () => 1);"],
+        "noMatch": ["server.prompt(config, handler);"]
+      }
+    }
+  ]
+}

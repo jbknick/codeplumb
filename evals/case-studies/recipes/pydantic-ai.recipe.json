@@ -1,0 +1,171 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "const-strings", "leading-base"],
+  "clientWrappers": [
+    {
+      "symbol": "sym:pydantic-ai:src/pydantic_ai_pax/web-ui/src/api.ts#call",
+      "methodArg": 0,
+      "pathArg": 1
+    }
+  ],
+  "rules": [
+    {
+      "id": "browser-storage-key",
+      "language": "typescript",
+      "files": ["src/pydantic_ai_pax/web-ui/src/**/*.ts", "src/pydantic_ai_pax/web-ui/src/**/*.tsx"],
+      "rule": {
+        "any": [
+          {
+            "pattern": "$S.getItem($K)"
+          },
+          {
+            "pattern": "stored($K, $$$A)"
+          },
+          {
+            "pattern": "stored<$T>($K, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "S": {
+          "regex": "^(localStorage|sessionStorage)$"
+        },
+        "K": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "regex": "^[A-Z][A-Z_]+$"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$K",
+        "data": {
+          "name": "@name",
+          "file": "@file",
+          "line": "@line"
+        }
+      },
+      "examples": {
+        "match": ["localStorage.getItem('pax-theme');", "stored('pax-width', 300, isNumber);"],
+        "noMatch": ["localStorage.getItem(key);"]
+      }
+    },
+    {
+      "id": "browser-storage-read",
+      "language": "typescript",
+      "files": ["src/pydantic_ai_pax/web-ui/src/**/*.ts", "src/pydantic_ai_pax/web-ui/src/**/*.tsx"],
+      "rule": {
+        "any": [
+          {
+            "pattern": "$S.getItem($K)"
+          },
+          {
+            "pattern": "stored($K, $$$A)"
+          },
+          {
+            "pattern": "stored<$T>($K, $$$A)"
+          }
+        ]
+      },
+      "constraints": {
+        "S": {
+          "regex": "^(localStorage|sessionStorage)$"
+        },
+        "K": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "regex": "^[A-Z][A-Z_]+$"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "read",
+        "table": "$K"
+      },
+      "examples": {
+        "match": ["localStorage.getItem('pax-theme');", "stored('pax-width', 300, isNumber);"],
+        "noMatch": ["cache.getItem('x');"]
+      }
+    },
+    {
+      "id": "browser-storage-write",
+      "language": "typescript",
+      "files": ["src/pydantic_ai_pax/web-ui/src/**/*.ts", "src/pydantic_ai_pax/web-ui/src/**/*.tsx"],
+      "rule": {
+        "any": [
+          {
+            "pattern": "$S.setItem($K, $V)"
+          },
+          {
+            "pattern": "$S.removeItem($K)"
+          },
+          {
+            "pattern": "keep($K, $V)"
+          }
+        ]
+      },
+      "constraints": {
+        "S": {
+          "regex": "^(localStorage|sessionStorage)$"
+        },
+        "K": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "regex": "^[A-Z][A-Z_]+$"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "write",
+        "table": "$K"
+      },
+      "examples": {
+        "match": ["localStorage.setItem('pax-theme', theme);", "keep(SEEN_KEY, next);"],
+        "noMatch": ["cache.setItem('x', 1);"]
+      }
+    },
+    {
+      "id": "pax-request",
+      "language": "typescript",
+      "files": ["src/pydantic_ai_pax/web-ui/src/**/*.ts", "src/pydantic_ai_pax/web-ui/src/**/*.tsx"],
+      "rule": {
+        "any": [
+          {
+            "pattern": "call($M, $P)"
+          },
+          {
+            "pattern": "call($M, $P, $B)"
+          },
+          {
+            "pattern": "call<$T>($M, $P)"
+          },
+          {
+            "pattern": "call<$T>($M, $P, $B)"
+          }
+        ]
+      },
+      "emit": {
+        "kind": "request",
+        "method": "$M",
+        "path": "$P"
+      },
+      "examples": {
+        "match": ["call<Snapshot>('GET', '/api/state');", "call<void>('POST', `${base}/model`, { name });"],
+        "noMatch": ["fetch(path);"]
+      }
+    }
+  ]
+}

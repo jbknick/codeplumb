@@ -1,0 +1,313 @@
+{
+  "version": 1,
+  "helpers": [
+    "resolve-names",
+    "text-rules",
+    "model-naming",
+    "method-classes",
+    "mount-graph",
+    "sql-text",
+    "fs-routes",
+    "const-strings",
+    "call-return"
+  ],
+  "passthrough": [
+    "input",
+    "output",
+    "use",
+    "meta",
+    "basePath",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "options",
+    "all",
+    "on",
+    "route",
+    "openapi"
+  ],
+  "methods": {
+    "read": [
+      "findUnique",
+      "findFirst",
+      "findMany",
+      "count",
+      "findUniqueOrThrow",
+      "findFirstOrThrow",
+      "aggregate",
+      "groupBy"
+    ],
+    "write": [
+      "create",
+      "createMany",
+      "createManyAndReturn",
+      "update",
+      "updateMany",
+      "delete",
+      "deleteMany",
+      "upsert"
+    ]
+  },
+  "sql": {
+    "tags": ["$queryRaw", "$executeRaw"]
+  },
+  "rules": [
+    {
+      "id": "prisma-model",
+      "language": "text",
+      "files": ["**/*.prisma"],
+      "rule": {
+        "regex": "^model (\\w+) \\{"
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$1",
+        "model": "$1"
+      },
+      "examples": {
+        "match": ["model Envelope {\n  id String\n}"],
+        "noMatch": ["enum Role {\n  ADMIN\n}"]
+      }
+    },
+    {
+      "id": "prisma-read",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.findMany({})", "tx.user.findUnique({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(findUnique|findFirst|findMany|count|findUniqueOrThrow|findFirstOrThrow|aggregate|groupBy)$"
+        }
+      }
+    },
+    {
+      "id": "prisma-write",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.create({})", "tx.user.deleteMany({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(create|createMany|createManyAndReturn|update|updateMany|delete|deleteMany|upsert)$"
+        }
+      }
+    },
+    {
+      "id": "next-route-const",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "variable_declarator",
+          "field": "name",
+          "inside": {
+            "kind": "lexical_declaration",
+            "inside": {
+              "kind": "export_statement"
+            }
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const GET = withAuth(h);", "export const POST: typeof h.POST = async (...a) => 1;"],
+        "noMatch": ["const GET = 1;", "export const dynamic = 'force-dynamic';"]
+      }
+    },
+    {
+      "id": "next-pages-api-methods",
+      "files": ["**/pages/api/**/*.ts"],
+      "language": "typescript",
+      "rule": {
+        "kind": "pair",
+        "has": {
+          "field": "key",
+          "pattern": "$M"
+        },
+        "inside": {
+          "kind": "object",
+          "inside": {
+            "kind": "arguments",
+            "inside": {
+              "kind": "call_expression",
+              "inside": {
+                "kind": "export_statement",
+                "regex": "^export default"
+              }
+            }
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-pages-api",
+        "method": "$M",
+        "data": {
+          "adapter": "next-pages-api"
+        }
+      },
+      "examples": {
+        "match": ["export default withMiddlewares({ GET: route({}) });"],
+        "noMatch": [
+          "export default withMiddlewares({ auth: route({}) });",
+          "const a = withMiddlewares({ GET: route({}) });"
+        ]
+      }
+    },
+    {
+      "id": "next-pages-api-function",
+      "files": ["**/pages/api/**/*.ts"],
+      "language": "typescript",
+      "rule": {
+        "kind": "export_statement",
+        "regex": "^export default (async )?function"
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-pages-api",
+        "data": {
+          "adapter": "next-pages-api"
+        }
+      },
+      "examples": {
+        "match": ["export default async function handler(req, res) { return 1; }"],
+        "noMatch": ["export async function handler(req, res) { return 1; }"]
+      }
+    },
+    {
+      "id": "next-pages-api-wrapped",
+      "files": ["**/pages/api/**/*.ts"],
+      "language": "typescript",
+      "rule": {
+        "kind": "export_statement",
+        "regex": "^export default",
+        "any": [
+          {
+            "has": {
+              "field": "value",
+              "kind": "call_expression",
+              "not": {
+                "has": {
+                  "field": "arguments",
+                  "has": {
+                    "kind": "object",
+                    "has": {
+                      "kind": "pair",
+                      "has": {
+                        "field": "key",
+                        "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "has": {
+              "field": "value",
+              "kind": "identifier"
+            }
+          }
+        ]
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-pages-api",
+        "data": {
+          "adapter": "next-pages-api"
+        }
+      },
+      "examples": {
+        "match": ["export default withAuth(async (req, res) => 1);", "export default handler;"],
+        "noMatch": ["export default withMiddlewares({ GET: route({}) });", "export const a = withAuth(h);"]
+      }
+    },
+    {
+      "id": "next-pages-api-reexport",
+      "files": ["**/pages/api/**/*.ts"],
+      "language": "typescript",
+      "rule": {
+        "kind": "export_statement",
+        "has": {
+          "kind": "export_clause",
+          "has": {
+            "kind": "export_specifier",
+            "regex": "(^| )default$"
+          }
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-pages-api",
+        "data": {
+          "adapter": "next-pages-api"
+        }
+      },
+      "examples": {
+        "match": ["export { h as default } from \"x\";", "export { default } from \"x\";"],
+        "noMatch": ["export { h } from \"x\";"]
+      }
+    }
+  ]
+}

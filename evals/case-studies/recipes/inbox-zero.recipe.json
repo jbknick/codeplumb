@@ -1,0 +1,247 @@
+{
+  "version": 1,
+  "helpers": [
+    "resolve-names",
+    "text-rules",
+    "model-naming",
+    "method-classes",
+    "mount-graph",
+    "sql-text",
+    "fs-routes",
+    "const-strings",
+    "call-return"
+  ],
+  "passthrough": [
+    "input",
+    "output",
+    "use",
+    "meta",
+    "basePath",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "options",
+    "all",
+    "on",
+    "route",
+    "openapi"
+  ],
+  "methods": {
+    "read": [
+      "findUnique",
+      "findFirst",
+      "findMany",
+      "count",
+      "findUniqueOrThrow",
+      "findFirstOrThrow",
+      "aggregate",
+      "groupBy"
+    ],
+    "write": [
+      "create",
+      "createMany",
+      "createManyAndReturn",
+      "update",
+      "updateMany",
+      "delete",
+      "deleteMany",
+      "upsert"
+    ]
+  },
+  "sql": {
+    "tags": ["$queryRaw", "$executeRaw"]
+  },
+  "rules": [
+    {
+      "id": "prisma-model",
+      "language": "text",
+      "files": ["**/*.prisma"],
+      "rule": {
+        "regex": "^model (\\w+) \\{"
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$1",
+        "model": "$1"
+      },
+      "examples": {
+        "match": ["model Envelope {\n  id String\n}"],
+        "noMatch": ["enum Role {\n  ADMIN\n}"]
+      }
+    },
+    {
+      "id": "prisma-read",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.findMany({})", "tx.user.findUnique({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(findUnique|findFirst|findMany|count|findUniqueOrThrow|findFirstOrThrow|aggregate|groupBy)$"
+        }
+      }
+    },
+    {
+      "id": "prisma-write",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.create({})", "tx.user.deleteMany({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(create|createMany|createManyAndReturn|update|updateMany|delete|deleteMany|upsert)$"
+        }
+      }
+    },
+    {
+      "id": "next-route-fn",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "function_declaration",
+          "field": "name",
+          "inside": {
+            "kind": "export_statement"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": [
+          "export async function GET(r: Request): Promise<Response> { return x; }",
+          "export function POST() { return 2; }"
+        ],
+        "noMatch": ["async function GET() {}", "export function helper() {}"]
+      }
+    },
+    {
+      "id": "next-route-const",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "variable_declarator",
+          "field": "name",
+          "inside": {
+            "kind": "lexical_declaration",
+            "inside": {
+              "kind": "export_statement"
+            }
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const GET = withAuth(h);", "export const POST: typeof h.POST = async (...a) => 1;"],
+        "noMatch": ["const GET = 1;", "export const dynamic = 'force-dynamic';"]
+      }
+    },
+    {
+      "id": "next-route-destructured",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "shorthand_property_identifier_pattern",
+        "inside": {
+          "kind": "object_pattern",
+          "inside": {
+            "kind": "variable_declarator",
+            "inside": {
+              "kind": "lexical_declaration",
+              "inside": {
+                "kind": "export_statement"
+              }
+            }
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const { GET, POST } = handlers;"],
+        "noMatch": ["const { GET } = handlers;"]
+      }
+    }
+  ]
+}

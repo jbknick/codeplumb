@@ -1,0 +1,157 @@
+{
+  "version": 1,
+  "helpers": ["resolve-names", "text-rules", "model-naming", "method-classes", "mount-graph"],
+  "passthrough": ["input", "output", "use", "errors"],
+  "methods": {
+    "read": [
+      "findUnique",
+      "findFirst",
+      "findMany",
+      "count",
+      "findUniqueOrThrow",
+      "findFirstOrThrow",
+      "aggregate",
+      "groupBy"
+    ],
+    "write": [
+      "create",
+      "createMany",
+      "createManyAndReturn",
+      "update",
+      "updateMany",
+      "delete",
+      "deleteMany",
+      "upsert"
+    ]
+  },
+  "rules": [
+    {
+      "id": "prisma-model",
+      "language": "text",
+      "files": ["**/*.prisma"],
+      "rule": {
+        "regex": "^model (\\w+) \\{"
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$1",
+        "model": "$1"
+      },
+      "examples": {
+        "match": ["model Result {\n  id String\n}"],
+        "noMatch": ["enum Role {\n  ADMIN\n}"]
+      }
+    },
+    {
+      "id": "prisma-read",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.findMany({})", "tx.user.findUnique({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [{ "kind": "identifier" }, { "kind": "member_expression" }]
+        },
+        "METHOD": {
+          "regex": "^(findUnique|findFirst|findMany|count|findUniqueOrThrow|findFirstOrThrow|aggregate|groupBy)$"
+        }
+      }
+    },
+    {
+      "id": "prisma-write",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.create({})", "tx.user.deleteMany({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [{ "kind": "identifier" }, { "kind": "member_expression" }]
+        },
+        "METHOD": {
+          "regex": "^(create|createMany|createManyAndReturn|update|updateMany|delete|deleteMany|upsert)$"
+        }
+      }
+    },
+    {
+      "id": "orpc-route-endpoint",
+      "language": "typescript",
+      "files": ["**/api/**/router.ts", "**/api/router.ts"],
+      "rule": {
+        "pattern": "$BASE.handler($HANDLER)",
+        "has": {
+          "kind": "call_expression",
+          "stopBy": "end",
+          "pattern": "$R.route({ $$$ })",
+          "all": [
+            {
+              "has": {
+                "kind": "pair",
+                "stopBy": "end",
+                "all": [
+                  { "has": { "field": "key", "regex": "^method$" } },
+                  { "has": { "field": "value", "pattern": "$M" } }
+                ]
+              }
+            },
+            {
+              "has": {
+                "kind": "pair",
+                "stopBy": "end",
+                "all": [
+                  { "has": { "field": "key", "regex": "^path$" } },
+                  { "has": { "field": "value", "pattern": "$PATH" } }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$BASE",
+        "method": "$M",
+        "path": "$PATH",
+        "handler": "$HANDLER"
+      },
+      "examples": {
+        "match": [
+          "authenticatedProcedure.route({ method: \"GET\", path: \"/v1/billing/usage\" }).input(s).handler(handleGetUsage)"
+        ],
+        "noMatch": ["authenticatedProcedure.input(s).handler(handleInternal)"]
+      }
+    },
+    {
+      "id": "orpc-procedure-router",
+      "language": "typescript",
+      "files": ["**/api/**/router.ts", "**/api/router.ts"],
+      "rule": {
+        "pattern": "$R.route({ $$$ })"
+      },
+      "emit": {
+        "kind": "router"
+      },
+      "examples": {
+        "match": ["authenticatedProcedure.route({ method: \"GET\", path: \"/v1/billing/usage\" })"],
+        "noMatch": ["foo.bar()"]
+      }
+    }
+  ]
+}

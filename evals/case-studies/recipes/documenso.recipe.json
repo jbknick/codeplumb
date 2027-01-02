@@ -1,0 +1,447 @@
+{
+  "version": 1,
+  "helpers": [
+    "resolve-names",
+    "text-rules",
+    "model-naming",
+    "method-classes",
+    "mount-graph",
+    "sql-text",
+    "fs-routes",
+    "const-strings",
+    "call-return"
+  ],
+  "passthrough": [
+    "input",
+    "output",
+    "use",
+    "meta",
+    "basePath",
+    "get",
+    "post",
+    "put",
+    "patch",
+    "delete",
+    "options",
+    "all",
+    "on",
+    "route",
+    "openapi"
+  ],
+  "methods": {
+    "read": [
+      "findUnique",
+      "findFirst",
+      "findMany",
+      "count",
+      "findUniqueOrThrow",
+      "findFirstOrThrow",
+      "aggregate",
+      "groupBy"
+    ],
+    "write": [
+      "create",
+      "createMany",
+      "createManyAndReturn",
+      "update",
+      "updateMany",
+      "delete",
+      "deleteMany",
+      "upsert"
+    ]
+  },
+  "rules": [
+    {
+      "id": "prisma-model",
+      "language": "text",
+      "files": ["**/*.prisma"],
+      "rule": {
+        "regex": "^model (\\w+) \\{"
+      },
+      "emit": {
+        "kind": "table",
+        "name": "$1",
+        "model": "$1"
+      },
+      "examples": {
+        "match": ["model Envelope {\n  id String\n}"],
+        "noMatch": ["enum Role {\n  ADMIN\n}"]
+      }
+    },
+    {
+      "id": "prisma-read",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "read",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.findMany({})", "tx.user.findUnique({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(findUnique|findFirst|findMany|count|findUniqueOrThrow|findFirstOrThrow|aggregate|groupBy)$"
+        }
+      }
+    },
+    {
+      "id": "prisma-write",
+      "language": "typescript",
+      "rule": {
+        "pattern": "$C.$MODEL.$METHOD($$$A)"
+      },
+      "emit": {
+        "kind": "write",
+        "model": "$MODEL",
+        "method": "$METHOD"
+      },
+      "examples": {
+        "match": ["prisma.result.create({})", "tx.user.deleteMany({})"],
+        "noMatch": ["a.b()"]
+      },
+      "constraints": {
+        "C": {
+          "any": [
+            {
+              "kind": "identifier"
+            },
+            {
+              "kind": "member_expression"
+            }
+          ]
+        },
+        "METHOD": {
+          "regex": "^(create|createMany|createManyAndReturn|update|updateMany|delete|deleteMany|upsert)$"
+        }
+      }
+    },
+    {
+      "id": "next-route-fn",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx"],
+      "rule": {
+        "pattern": "export function $M($$$A) { $$$B }"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export function POST() { return 1; }"],
+        "noMatch": ["export function helper() { return 1; }"]
+      }
+    },
+    {
+      "id": "next-route-const",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx"],
+      "rule": {
+        "pattern": "export const $M = $$$V"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const DELETE = withAuth(handler);"],
+        "noMatch": ["export const dynamic = \"force-dynamic\";"]
+      }
+    },
+    {
+      "id": "next-route-reexport",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "identifier",
+        "inside": {
+          "kind": "export_specifier"
+        },
+        "not": {
+          "precedes": {
+            "kind": "identifier"
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export { GET };", "export { POST, OPTIONS };"],
+        "noMatch": ["export { helper };", "import { GET } from \"./x\";"]
+      }
+    },
+    {
+      "id": "hono-app",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "new Hono($$$A)"
+      },
+      "emit": {
+        "kind": "router",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["const app = new Hono();", "export const users = new Hono().basePath(\"/v1\");"],
+        "noMatch": ["const app = new Elysia();", "const m = new Map();"]
+      }
+    },
+    {
+      "id": "hono-base-path",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$X.basePath($B)"
+      },
+      "emit": {
+        "kind": "router",
+        "base": "$B",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["const users = new Hono().basePath(\"/v1\");"],
+        "noMatch": ["app.get(\"/v1\", handler);"]
+      }
+    },
+    {
+      "id": "hono-route",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$APP.$M($P, $$$H)"
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(get|post|put|patch|delete|options|all)$"
+        },
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            },
+            {
+              "kind": "identifier"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$M",
+        "path": "$P",
+        "handler": "$$$H",
+        "pathFromChain": true,
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.get(\"/health\", (c) => c.text(\"ok\"));", "app.post(HEALTH_PATH, auth, handler);"],
+        "noMatch": ["app.use(\"/x\", mw);", "cache.has(\"k\");"]
+      }
+    },
+    {
+      "id": "hono-route-on",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$APP.on($MS, $P, $$$H)"
+      },
+      "emit": {
+        "kind": "endpoint",
+        "receiver": "$APP",
+        "method": "$MS",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["posts.on([\"PUT\", \"PATCH\"], \"/posts/:id\", async (c) => c.json({}));"],
+        "noMatch": ["posts.get(\"/posts/:id\", showPost);"]
+      }
+    },
+    {
+      "id": "hono-mount",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$PARENT.route($P, $CHILD)"
+      },
+      "emit": {
+        "kind": "mount",
+        "parent": "$PARENT",
+        "prefix": "$P",
+        "child": "$CHILD",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.route(\"/api\", posts);"],
+        "noMatch": ["app.get(\"/api\", posts);"]
+      }
+    },
+    {
+      "id": "hono-middleware",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$APP.use($P, $$$H)"
+      },
+      "constraints": {
+        "P": {
+          "any": [
+            {
+              "kind": "string"
+            },
+            {
+              "kind": "template_string"
+            }
+          ]
+        }
+      },
+      "emit": {
+        "kind": "middleware",
+        "receiver": "$APP",
+        "path": "$P",
+        "handler": "$$$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.use(\"*\", cors());"],
+        "noMatch": ["app.use(cors());"]
+      }
+    },
+    {
+      "id": "hono-middleware-any-path",
+      "language": "typescript",
+      "when": {
+        "dependency": ["hono"]
+      },
+      "rule": {
+        "pattern": "$APP.use($H)"
+      },
+      "emit": {
+        "kind": "middleware",
+        "receiver": "$APP",
+        "handler": "$H",
+        "data": {
+          "adapter": "hono"
+        }
+      },
+      "examples": {
+        "match": ["app.use(cors());"],
+        "noMatch": ["app.use(\"*\", cors());"]
+      }
+    },
+    {
+      "id": "next-route-destructured",
+      "language": "typescript",
+      "files": ["**/app/**/route.ts", "**/app/**/route.tsx", "**/app/**/route.js"],
+      "rule": {
+        "pattern": "$M",
+        "kind": "shorthand_property_identifier_pattern",
+        "inside": {
+          "kind": "object_pattern",
+          "inside": {
+            "kind": "variable_declarator",
+            "inside": {
+              "kind": "lexical_declaration",
+              "inside": {
+                "kind": "export_statement"
+              }
+            }
+          }
+        }
+      },
+      "constraints": {
+        "M": {
+          "regex": "^(GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS)$"
+        }
+      },
+      "emit": {
+        "kind": "fileEndpoint",
+        "convention": "next-app-router",
+        "method": "$M",
+        "data": {
+          "adapter": "next-app-router"
+        }
+      },
+      "examples": {
+        "match": ["export const { GET, POST } = handlers;"],
+        "noMatch": ["const { GET } = handlers;"]
+      }
+    }
+  ],
+  "sql": {
+    "tags": ["$queryRaw", "$executeRaw"]
+  }
+}

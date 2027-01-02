@@ -1,0 +1,304 @@
+{
+  "repos": [
+    {
+      "name": "aspire",
+      "url": "https://github.com/dotnet/aspire.git",
+      "sha": "b693ef67adf1b241147aed366d585e53315979ce",
+      "lang": ["csharp", "ts", "go", "java", "python", "rust"],
+      "stack": ["dotnet", "express"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "38c8b886dff830df547d1f2c2325c485e93de5d9"
+        },
+        {
+          "sha": "a0b3c4104c1fb9c0078a84827d899e9b81d4837c"
+        }
+      ]
+    },
+    {
+      "name": "better-auth",
+      "url": "https://github.com/better-auth/better-auth.git",
+      "sha": "498825473a8b1482ed39ac1a1e897db96a9214c3",
+      "lang": ["ts"],
+      "stack": ["better-auth", "nextjs"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "b7fe063475974a776eeb65035486a800ca2b530a"
+        },
+        {
+          "sha": "9b9c91f7ffdba57e695eae05e663ef4231b5e120"
+        }
+      ],
+      "recall": {
+        "routeFiles": "(^|/)app/.*/route\\.(ts|js)$"
+      }
+    },
+    {
+      "name": "cap",
+      "url": "https://github.com/CapSoftware/Cap.git",
+      "sha": "ee963578c90fd32c7fc72229500ba7095b925247",
+      "lang": ["ts", "rust"],
+      "stack": ["nextjs", "drizzle", "effect", "tauri"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "1a216c591c8156e1bb97207cca24fd45167efb4e"
+        },
+        {
+          "sha": "56c0072455f3b9d222c0ad66681137c5358b6580"
+        }
+      ],
+      "recall": {
+        "routeFiles": "(^|/)app/.*/route\\.(ts|js)$"
+      }
+    },
+    {
+      "name": "documenso",
+      "url": "https://github.com/documenso/documenso.git",
+      "sha": "1af80278910157ec04783552cfeafd2ce017fbad",
+      "lang": ["ts"],
+      "stack": ["react-router", "hono", "trpc", "prisma", "kysely"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "1af80278910157ec04783552cfeafd2ce017fbad"
+        },
+        {
+          "sha": "b5d70eefb197e074aff219e0d101736918dfbf66"
+        }
+      ],
+      "recall": {
+        "prismaSchemas": "\\.prisma$"
+      }
+    },
+    {
+      "name": "fastmcp",
+      "url": "https://github.com/PrefectHQ/fastmcp.git",
+      "sha": "66129630c4cb0bae2dd09c7bf5d8280d8d52a349",
+      "lang": ["python", "ts"],
+      "stack": ["mcp"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "6920e84457eee18b9c9b82f65cec5c2284fdaebf"
+        },
+        {
+          "sha": "f57bb1cf6eeecb35e75f42500c9c85f893ae1b01"
+        }
+      ]
+    },
+    {
+      "name": "hoppscotch",
+      "url": "https://github.com/hoppscotch/hoppscotch.git",
+      "sha": "807421e03691b6c0c1355a34b7dbde17a7a16200",
+      "lang": ["ts"],
+      "stack": ["nestjs", "prisma", "vue"],
+      "role": "held-out",
+      "fixes": [],
+      "recall": {
+        "prismaSchemas": "\\.prisma$"
+      }
+    },
+    {
+      "name": "immich",
+      "url": "https://github.com/immich-app/immich.git",
+      "sha": "9fb8ce76f51f86d7d84e876dc7628e8fc3f00278",
+      "lang": ["ts", "rust", "python"],
+      "stack": ["nestjs", "kysely", "sveltekit"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "bd79aa9afde9abf8c9cf7708b3957dec7e82b991"
+        },
+        {
+          "sha": "23eb00fd768d3fff2414343f16c83be751ddf8bf"
+        }
+      ],
+      "recall": {
+        "openapi": "open-api/immich-openapi-specs.json"
+      }
+    },
+    {
+      "name": "inbox-zero",
+      "url": "https://github.com/elie222/inbox-zero.git",
+      "sha": "1eff924b404d94322b0bd5f5321da2840c8d7e0c",
+      "lang": ["ts"],
+      "stack": ["nextjs", "prisma"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "c67e432e61312fd4529793dca161edc0e7d43a9c"
+        },
+        {
+          "sha": "024b247703de607caf623cf270fee0abd052fdbb"
+        }
+      ],
+      "recall": {
+        "routeFiles": "(^|/)app/.*/route\\.(ts|js)$",
+        "prismaSchemas": "\\.prisma$"
+      }
+    },
+    {
+      "name": "langfuse",
+      "url": "https://github.com/langfuse/langfuse.git",
+      "sha": "e83606d00a3a80177bd26ecfeb55b4b483602ec1",
+      "lang": ["ts", "rust", "go"],
+      "stack": ["nextjs", "prisma", "clickhouse", "trpc"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "aede937791e35d2bb0fb5c66759e3ec23bdcc4ae"
+        },
+        {
+          "sha": "0a322755156a2e454055fc8e20360c0dd89dd0b6"
+        }
+      ],
+      "recall": {
+        "routeFiles": "(^|/)(app/.*/route|pages/api/(?!trpc/).*)\\.(ts|js)$",
+        "prismaSchemas": "\\.prisma$"
+      }
+    },
+    {
+      "name": "openstatus",
+      "url": "https://github.com/openstatusHQ/openstatus.git",
+      "sha": "4c9c2c466140f0a8dde711446163702c37c0f4ee",
+      "lang": ["ts", "go"],
+      "stack": ["nextjs", "hono", "trpc", "connectrpc", "drizzle"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "068852d406e3c93645cdc9e3759fcca808526cee"
+        },
+        {
+          "sha": "41f0cf3f3ce32ca037ed536219d58eb61d0e16bc"
+        }
+      ],
+      "recall": {
+        "routeFiles": "(^|/)app/.*/route\\.(ts|js)$"
+      }
+    },
+    {
+      "name": "penpot",
+      "url": "https://github.com/penpot/penpot.git",
+      "sha": "1c868a6bf3bff543d555206f5776f910f1efaeb1",
+      "lang": ["clojure", "ts", "rust", "java", "python"],
+      "stack": ["express"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "c48c1b383aa0ca9c6dcde1c2f9eb9a827f336e9f"
+        }
+      ]
+    },
+    {
+      "name": "plane",
+      "url": "https://github.com/makeplane/plane.git",
+      "sha": "f8cf54b210348a1f3db17ebb923e44ad242a68b9",
+      "lang": ["python", "ts"],
+      "stack": ["django", "nextjs"],
+      "role": "held-out",
+      "fixes": []
+    },
+    {
+      "name": "postiz",
+      "url": "https://github.com/gitroomhq/postiz-app.git",
+      "sha": "ac644b13554e90b7a8c8f366b6c03e63cb1c3519",
+      "lang": ["ts"],
+      "stack": ["nestjs", "prisma", "nextjs"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "49aa92ac273033c689f39d6f117d18cd1091e235"
+        },
+        {
+          "sha": "d67137b64e7d7b1b0405f943daa4820f221909bd"
+        }
+      ],
+      "recall": {
+        "prismaSchemas": "\\.prisma$"
+      }
+    },
+    {
+      "name": "pydantic-ai",
+      "url": "https://github.com/pydantic/pydantic-ai.git",
+      "sha": "a2e21a838d38534a83ed4de5f0d404a27e2d0e22",
+      "lang": ["python", "ts"],
+      "stack": ["fastapi", "react"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "8058f478914aa8227c2e01698afb1366d3b8e355"
+        },
+        {
+          "sha": "a9790553e8558eb3b425304f75999d08417ea9bc"
+        }
+      ]
+    },
+    {
+      "name": "sandcastle",
+      "url": "https://github.com/mattpocock/sandcastle.git",
+      "sha": "07e7d9626187d0c9deb73b7ad4a053057716d583",
+      "lang": ["ts"],
+      "stack": ["effect"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "78dd0279d924d82fbbe8cc1891613fde5ebde5d6"
+        }
+      ]
+    },
+    {
+      "name": "trpc",
+      "url": "https://github.com/trpc/trpc.git",
+      "sha": "a2e9af9e10191a461119ec4ce7fdfc29c20e0cb8",
+      "lang": ["ts"],
+      "stack": ["trpc", "nextjs", "express", "fastify", "prisma", "drizzle"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "baab7aa23dd47a6e3364ec63feb66a4da2fb068e"
+        },
+        {
+          "sha": "a2e9af9e10191a461119ec4ce7fdfc29c20e0cb8"
+        }
+      ],
+      "recall": {
+        "routeFiles": "(^|/)app/.*/route\\.(ts|js)$"
+      }
+    },
+    {
+      "name": "typebot",
+      "url": "https://github.com/baptisteArno/typebot.io.git",
+      "sha": "392c924b22c9258bf3d5b6b8d7030cb9a70f1cb9",
+      "lang": ["ts"],
+      "stack": ["orpc", "prisma", "tanstack-start"],
+      "role": "study",
+      "fixes": [
+        {
+          "sha": "0ab4daccf14c034c864d9ecf8558eb79937e0308"
+        },
+        {
+          "sha": "bc6e74554b0d3404e75404547129087eb3e0b2a2"
+        }
+      ],
+      "recall": {
+        "prismaSchemas": "\\.prisma$"
+      }
+    },
+    {
+      "name": "umami",
+      "url": "https://github.com/umami-software/umami.git",
+      "sha": "5144ae1138a2d43e56389ce7f052315bcdac2579",
+      "lang": ["ts"],
+      "stack": ["nextjs", "prisma"],
+      "role": "held-out",
+      "fixes": [],
+      "recall": {
+        "routeFiles": "(^|/)app/.*/route\\.(ts|js)$",
+        "prismaSchemas": "\\.prisma$"
+      }
+    }
+  ]
+}
