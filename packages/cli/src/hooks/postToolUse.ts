@@ -527,7 +527,7 @@ export async function postToolUse(
       if (opts.deadline !== undefined && Date.now() > opts.deadline) break;
       const h = stores.get(t.repo);
       if (h === undefined) continue;
-      await indexRepo(h.paths, { layer: "working", files: [t.rel], store: h.store });
+      await indexRepo(h.paths, { layer: "working", files: [t.rel], store: h.store, deferAdapters: true });
       h.store.db
         .prepare(
           "UPDATE pending_files SET reindexed = 1 WHERE session_id = ? AND repo = ? AND path = ? AND created_at = ?",
@@ -611,7 +611,7 @@ async function postToolUseOne(
     const session = input.sessionId ?? `once:${randomUUID()}`;
     const recorded = recordEdit(store, session, rel, source, !source && !query && !deleted);
     if (source || query) {
-      await indexRepo(paths, { layer: "working", files: [rel], store });
+      await indexRepo(paths, { layer: "working", files: [rel], store, deferAdapters: true });
       // Only now is the file indexed: a trigger cut off before this line leaves reindexed = 0, and Stop indexes it.
       store.db
         .prepare(
@@ -1148,7 +1148,7 @@ export async function settle(
     const chunk = todo.slice(i, i + REINDEX_CHUNK);
     const ok = await step(async () => {
       await timed("reindex", () =>
-        indexRepo(paths, { layer: "working", files: chunk.map((r) => r.path), store }),
+        indexRepo(paths, { layer: "working", files: chunk.map((r) => r.path), store, deferAdapters: true }),
       );
       for (const r of chunk) mark.run(session, store.repo(), r.path, r.created_at);
     });

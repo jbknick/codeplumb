@@ -68,6 +68,24 @@ describe("detectWorkspaces", () => {
     expect(ws.find((w) => w.name === "@acme/web")?.frameworks).toEqual(["react", "next"]);
   });
 
+  it("passes over a pnpm-workspace.yaml that holds only settings, and reads an inline package list", () => {
+    const pkgs = { "api/package.json": { name: "api" }, "tools/x/package.json": { name: "x" } };
+    const names = (yaml: string) =>
+      detectWorkspaces(
+        repo({ "package.json": { name: "root" }, "pnpm-workspace.yaml": yaml, ...pkgs }),
+        config,
+        "repo",
+      ).map((w) => w.id);
+    expect(names("storeDir: .pnpm-store\nallowBuilds:\n  esbuild: true\n")).toEqual([
+      "ws:repo:.",
+      "ws:repo:api",
+      "ws:repo:x",
+    ]);
+    expect(names("packages: ['tools/*', \"!api\"]\n")).toEqual(["ws:repo:.", "ws:repo:x"]);
+    // An empty list is still a list: the repository says it has no workspaces.
+    expect(names("packages: []\n")).toEqual(["ws:repo:."]);
+  });
+
   it("flattens @acme/ui exports to . and ./button only", () => {
     const root = repo({
       "package.json": { name: "r", workspaces: ["packages/*"] },
@@ -152,8 +170,18 @@ describe("detectWorkspaces", () => {
     expect(detectWorkspaces(root, config, "repo").map((w) => w.dir)).toEqual([".", "real"]);
   });
 
+  it("does not let a stray project.json hide the other packages when the root has no nx.json", () => {
+    const root = repo({
+      "package.json": { name: "root" },
+      "api/package.json": { name: "api" },
+      "libs/old/project.json": { name: "old" },
+    });
+    expect(detectWorkspaces(root, config, "repo").map((w) => w.dir)).toEqual([".", "api", "libs/old"]);
+  });
+
   it("prefers Nx projects over tsconfig references", () => {
     const root = repo({
+      "nx.json": {},
       "package.json": { name: "root" },
       "tsconfig.json": { references: [{ path: "./libs/x" }] },
       "libs/x/tsconfig.json": {},

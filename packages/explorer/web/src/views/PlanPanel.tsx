@@ -302,12 +302,28 @@ export function PlanPanel() {
   // Narrowing the window hides the inspector (plan.css): focus inside it moves here instead of dropping to the page.
   useEffect(() => {
     const narrow = window.matchMedia?.("(max-width: 1399px)");
+    // The browser may drop the hidden element's focus to the page before the change event, so the last place counts.
+    const inside = (el: EventTarget | null) => el instanceof Element && el.closest(".inspector") !== null;
+    let last = inside(document.activeElement);
+    const onFocus = (e: FocusEvent) => {
+      last = inside(e.target);
+    };
+    const onPress = (e: PointerEvent) => {
+      last = inside(e.target) && last;
+    };
     const onChange = () => {
-      if (narrow?.matches && document.activeElement?.closest(".inspector"))
+      const at = document.activeElement;
+      if (narrow?.matches && (inside(at) || (last && (at === null || at === document.body))))
         panel.current?.focus({ preventScroll: true });
     };
+    document.addEventListener("focusin", onFocus);
+    document.addEventListener("pointerdown", onPress);
     narrow?.addEventListener?.("change", onChange);
-    return () => narrow?.removeEventListener?.("change", onChange);
+    return () => {
+      document.removeEventListener("focusin", onFocus);
+      document.removeEventListener("pointerdown", onPress);
+      narrow?.removeEventListener?.("change", onChange);
+    };
   }, []);
   // With one estimate there is nothing to choose.
   const only = list?.length === 1 ? list[0]?.plan_id : undefined;

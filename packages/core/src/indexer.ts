@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Adapter } from "./adapters/framework.js";
+import type { Adapter, AdapterNode } from "./adapters/framework.js";
 import { parseProgram } from "./adapters/framework.js";
 import { ADAPTERS, type ExternalRepos, runAdapters } from "./adapters/index.js";
 import { type CodePlumbConfig, loadConfig } from "./config/index.js";
@@ -21,7 +21,7 @@ import { decodeParsed, encodeParsed, LazyParsedMap, ParseCache } from "./parse/c
 import type { ParsedFile } from "./parse/index.js";
 import { type CodePlumbPaths, ensureDataDir } from "./paths/index.js";
 import { type LoadedRecipe, loadRecipe, recipeNotes } from "./recipe/load.js";
-import { listProbeTextFiles, probeSourceFile, probeTextFile } from "./recipe/probes.js";
+import { coveredSites, listProbeTextFiles, probeSourceFile, probeTextFile } from "./recipe/probes.js";
 import { isQueryFile } from "./recipe/query-files.js";
 import { type SkippedRule, saveTimedOutRules, storedTimedOutRules } from "./recipe/timed-out.js";
 import type { SpecifierClass } from "./resolve/index.js";
@@ -47,6 +47,7 @@ import {
   SCIP_EDGE_KINDS,
   type ScipMadeSymbol,
   type ScipStats,
+  scipHashesOf,
   withScipEdges,
   writeKondoCache,
 } from "./scip/index.js";
@@ -89,6 +90,24 @@ export interface IndexResult {
   /** Precise mode: the indexers this run started, one per language, sorted by language (empty when none ran). */
   precise?: PreciseRun[];
   ms: number;
+}
+
+/** Above this many files to read, the adapters take longer than an edit hook has (spec section 14). */
+export const DEFER_ADAPTERS_OVER = 300;
+/** The kinds of edges only an adapter makes; a `contains` edge between routes is one too. */
+const ADAPTER_EDGE_KINDS: ReadonlySet<string> = new Set(["serves", "handles", "requests", "reads", "writes"]);
+const isAdapterEdge = (e: EdgeRecord): boolean =>
+  ADAPTER_EDGE_KINDS.has(e.kind) || (e.kind === "contains" && e.src.startsWith("route:"));
+
+const pendingAdaptersKey = (repo: string): string => `adapters_pending:${repo}`;
+/** Repo-relative paths whose last index run deferred the adapters (`IndexOptions.deferAdapters`). */
+export function pendingAdapterFiles(store: Store, repo: string): string[] {
+  try {
+    const v: unknown = JSON.parse(store.getMeta(pendingAdaptersKey(repo)) ?? "[]");
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
 }
 
 export interface IndexOptions {
@@ -137,6 +156,13 @@ export interface IndexOptions {
    * still reads the indexes already in the data directory. Default: a full main-layer run starts them (spec section 11).
    */
   runIndexers?: boolean;
+  /**
+   * For the edit hooks, which have a time budget: on a targeted working-layer run of a repo with more than
+   * `DEFER_ADAPTERS_OVER` files for the adapters to read, keep the stored adapter output (endpoints, tables, requests)
+   * and note the files as pending. The next working-layer run without this option, which `refreshWorking` starts
+   * before every query, brings it up to date (`pendingAdapterFiles`).
+   */
+  deferAdapters?: boolean;
   /** Read the parse cache in the data directory but never write, migrate or prune it (the cross-repo base pass). */
   parseCacheReadOnly?: boolean;
   /**
@@ -243,6 +269,29 @@ async function readEntry(root: string, e: Entry, sources?: Map<string, string>):
 
 const edgeKey = (e: EdgeRecord): string =>
   `${e.src}\0${e.dst}\0${e.kind}\0${e.confidence}\0${e.count}\0${JSON.stringify(e.evidence)}\0${e.fileId}\0${e.level ?? ""}\0${e.textFileId ?? ""}\0${e.source ?? ""}\0${e.calls === undefined ? "" : JSON.stringify(e.calls)}`;
+
+/**
+ * The duplicate links among a file's stored edges. They come from body hashes and vectors, not from resolving the
+ * file, so a file rewritten only for its other edges keeps them.
+ */
+const similarLinks = (edges: EdgeRecord[]): EdgeRecord[] => edges.filter((e) => e.kind === "similar_to");
+
+/**
+ * The stored duplicate links of an edited file whose ends in the file kept their body. The links are rebuilt only with
+ * the main layer, so without this a function nobody touched would leave its duplicate group until the next commit.
+ */
+function keptSimilarLinks(store: Store, id: string, symbols: readonly SymbolRecord[]): EdgeRecord[] {
+  const links = similarLinks(store.effectiveEdgesOfFiles([id]));
+  if (links.length === 0) return [];
+  const hashNow = new Map(symbols.map((s) => [s.id, s.exactHash]));
+  const same = new Set(
+    store
+      .effectiveSymbols({ fileId: id })
+      .filter((s) => s.exactHash !== "" && hashNow.get(s.id) === s.exactHash)
+      .map((s) => s.id),
+  );
+  return links.filter((e) => same.has(e.src) && (fileIdOfSymId(e.dst) !== id || same.has(e.dst)));
+}
 
 function sameEdges(a: EdgeRecord[], b: EdgeRecord[]): boolean {
   if (a.length !== b.length) return false;
@@ -574,9 +623,22 @@ async function indexOneRepo(
   // O(edit) fast path for targeted working-layer updates of already-indexed files (no full-repo git ls-files,
   // no full-repo read/hash, no full parse-cache loadAll, no full .scip protobuf decode). Newly created files,
   // query files, explicit --scip, and cross-repo reresolve fall back to the full path so importNeedles and
-  // cross-file definitions stay exact.
+  // cross-file definitions stay exact. An edit hook (`deferAdapters`) takes it for a new file too: the file's own
+  // symbols and edges and those of the other edited files are right at once, and the file stays pending until a
+  // run that does not defer reads the repo for it, which finds any committed file that was waiting for it.
   let existingFiles: Map<string, FileRecord> | undefined;
   let fastTargeted = false;
+  let newOnFastPath = false;
+  /** Pending files with no main row: no run has looked for their importers in the whole repo yet. */
+  const pendingNew = new Set<string>();
+  // Read for every working run, also one with no targets: it must not forget them when it writes the note back.
+  if (layer === "working") {
+    const pending = pendingAdapterFiles(store, repo);
+    if (pending.length > 0) {
+      const inMain = new Set(store.mainFiles().map((f) => f.path));
+      for (const p of pending) if (!inMain.has(p) && isIndexable(p, config)) pendingNew.add(p);
+    }
+  }
   if (
     layer === "working" &&
     opts.files !== undefined &&
@@ -591,8 +653,12 @@ async function indexOneRepo(
     for (const f of store.effectiveFiles()) {
       if (languageOfPath(f.path) !== undefined) existingFiles.set(f.id, f);
     }
-    if (existingFiles.size > 0 && [...targets].every((p) => existingFiles?.has(makeFileId(repo, p)))) {
+    const known = [...targets].every(
+      (p) => existingFiles?.has(makeFileId(repo, p)) && (opts.deferAdapters === true || !pendingNew.has(p)),
+    );
+    if (existingFiles.size > 0 && (known || opts.deferAdapters === true)) {
       fastTargeted = true;
+      newOnFastPath = !known;
       // Do not decode the full .scip protobuf on single-file working edits; untouched files and unchanged
       // importers keep their stored SCIP edges below.
       scipFiles = [];
@@ -614,6 +680,8 @@ async function indexOneRepo(
       return e;
     }
   };
+  /** True when this run kept the stored adapter output instead of recomputing it. */
+  let adaptersDeferred = false;
   const adapterFiles = (): {
     path: string;
     id: string;
@@ -645,9 +713,33 @@ async function indexOneRepo(
       }
     }
     if (applyingWsIds.size === 0) return [];
-    const subset = new Set<string>([...present.map((e) => e.id), ...store.filesWithAdapterOutput()]);
+    const subset = new Set<string>(present.map((e) => e.id));
     for (const e of entriesById.values()) {
       if (applyingWsIds.has(e.workspaceId)) subset.add(e.id);
+    }
+    if (opts.deferAdapters !== true || subset.size <= DEFER_ADAPTERS_OVER)
+      for (const id of store.filesWithAdapterOutput()) subset.add(id);
+    if (opts.deferAdapters === true && subset.size > DEFER_ADAPTERS_OVER) {
+      // Only the edited files and what they import: enough to see which of their own sites a rule covers.
+      adaptersDeferred = true;
+      subset.clear();
+      let level = present.map((e) => e.id);
+      for (let depth = 0; depth < 3 && subset.size < DEFER_ADAPTERS_OVER; depth++) {
+        const next: string[] = [];
+        for (const id of level) {
+          if (subset.has(id) || subset.size >= DEFER_ADAPTERS_OVER) continue;
+          subset.add(id);
+          const pf = parsed.get(id);
+          for (const spec of [
+            ...(pf?.imports ?? []).map((i) => i.specifier),
+            ...(pf?.exports ?? []).flatMap((x) => x.fromSpecifier ?? []),
+          ]) {
+            const t = resolver.resolveSpecifier(id, spec);
+            if (t.kind === "file") next.push(t.fileId);
+          }
+        }
+        level = next;
+      }
     }
     const out: { path: string; id: string; workspaceId: string; source: string }[] = [];
     for (const id of subset) {
@@ -846,6 +938,14 @@ async function indexOneRepo(
         goos: config.precise?.goos,
         files: filesByLang,
         packages: workspaces.map((w) => w.dir),
+        // Only of a file nobody wrote to while the indexer ran: it may have read either version.
+        hashOf: (p) => {
+          const e = entriesById.get(makeFileId(repo, p));
+          if (!e?.contentHash) return undefined;
+          return fs.statSync(path.join(root, p), { throwIfNoEntry: false })?.mtimeMs === e.mtimeMs
+            ? e.contentHash
+            : undefined;
+        },
         warn: warnOnce,
       });
       preciseRuns = ran.runs;
@@ -875,7 +975,11 @@ async function indexOneRepo(
     });
     if (existing.length > 0) {
       try {
-        const r = await mapScipFiles(existing, lookup, { ignoreMtime: opts.scipIgnoreMtime === true, root });
+        const r = await mapScipFiles(existing, lookup, {
+          ignoreMtime: opts.scipIgnoreMtime === true,
+          root,
+          hashesOf: scipHashesOf,
+        });
         for (const list of r.symbols?.values() ?? []) for (const sym of list) known.add(sym.id);
         // Only edges between nodes of this index: a SCIP file made from another state of the tree adds no other names.
         restrictScipEdges(r, known);
@@ -987,8 +1091,25 @@ async function indexOneRepo(
     opts.adapters,
   );
   pAdd("adapters", prof ? performance.now() - p0 : 0);
-  const routeEdges = groupByFile(routes.edges);
-  const routeNodes = groupByFile(routes.nodes);
+  const routeEdges = groupByFile(adaptersDeferred ? [] : routes.edges);
+  const routeNodes = groupByFile(adaptersDeferred ? [] : routes.nodes);
+  if (adaptersDeferred) {
+    // The edited files keep their stored output, minus the edges of symbols they no longer have.
+    const ids = present.map((e) => e.id);
+    const live = new Set(ids.flatMap((id) => (parsed.get(id)?.symbols ?? []).map((s) => s.id)));
+    const gone = (symId: string): boolean => {
+      const f = symId.startsWith("sym:") ? fileIdOfSymId(symId) : undefined;
+      return f !== undefined && ids.includes(f) && !live.has(symId);
+    };
+    for (const e of store.effectiveEdgesOfFiles(ids)) {
+      if (!isAdapterEdge(e) || gone(e.src) || gone(e.dst)) continue;
+      const list = routeEdges.get(e.fileId);
+      if (list) list.push(e);
+      else routeEdges.set(e.fileId, [e]);
+    }
+    for (const [id, nodes] of groupByFile(store.effectiveAdapterNodesOfFiles(ids)))
+      routeNodes.set(id, nodes as AdapterNode[]);
+  }
 
   // A query file (a text file a recipe's `query` rule reads) has no syntax tree: an edit or deletion of it rewrites
   // the files whose edges come from it, those that name it now and those that named it before.
@@ -1107,16 +1228,25 @@ async function indexOneRepo(
   }
   // A targeted run looks FTS rows up by rowid: one scan of the table per write batch instead of one per symbol
   // (a delete by the UNINDEXED symbol_id column scans the whole table; on 9,000 symbols that was most of a
-  // 20-file refresh). Rebuilt at the start of every batch transaction, so a concurrent writer is seen.
+  // 20-file refresh). Rebuilt at the start of every batch transaction, so a concurrent writer is seen. An edit reads only
+  // the rows whose `path` column matches its file (a superset: they are keyed by symbol id below), which the index of
+  // the table finds without reading the other rows.
   let ftsRowids: Map<string, number[]> | null = null;
   const ftsDelete = store.db.prepare("DELETE FROM fts_symbols WHERE rowid = ?");
-  const rowidsOf = (): Map<string, number[]> => {
-    if (ftsRowids) return ftsRowids;
+  let ftsRowidsPath: string | undefined;
+  const rowidsOf = (p: string): Map<string, number[]> => {
+    const byPath = fastTargeted && /[a-z0-9]/i.test(p) ? p : undefined;
+    if (ftsRowids && ftsRowidsPath === byPath) return ftsRowids;
+    ftsRowidsPath = byPath;
     const map = new Map<string, number[]>();
-    for (const r of store.db.prepare("SELECT rowid AS r, symbol_id AS id FROM fts_symbols").all() as {
-      r: number;
-      id: string;
-    }[]) {
+    const rows = (
+      byPath === undefined
+        ? store.db.prepare("SELECT rowid AS r, symbol_id AS id FROM fts_symbols").all()
+        : store.db
+            .prepare("SELECT rowid AS r, symbol_id AS id FROM fts_symbols WHERE fts_symbols MATCH ?")
+            .all(`path : "${byPath.replaceAll('"', '""')}"`)
+    ) as { r: number; id: string }[];
+    for (const r of rows) {
       const list = map.get(r.id);
       if (list) list.push(r.r);
       else map.set(r.id, [r.r]);
@@ -1124,15 +1254,15 @@ async function indexOneRepo(
     ftsRowids = map;
     return map;
   };
-  const ftsRemove = (id: string): void => {
-    const map = rowidsOf();
+  const ftsRemove = (id: string, p: string): void => {
+    const map = rowidsOf(p);
     for (const r of map.get(id) ?? []) ftsDelete.run(r);
     map.delete(id);
   };
   const ftsUpsert = (id: string, cols: [string, string, string, string, string]): void => {
-    ftsRemove(id);
+    ftsRemove(id, cols[2]);
     const r = ftsInsert.run(id, ...cols);
-    rowidsOf().set(id, [Number(r.lastInsertRowid)]);
+    rowidsOf(cols[2]).set(id, [Number(r.lastInsertRowid)]);
   };
   const oldFtsIds = (l: Layer, fileId: string): string[] =>
     (
@@ -1181,6 +1311,7 @@ async function indexOneRepo(
     const edges = recipeOnly
       ? (routeEdges.get(e.id) ?? [])
       : [...edgesOf(e.id), ...(routeEdges.get(e.id) ?? [])];
+    if (layer === "working" && !recipeOnly) edges.push(...keptSimilarLinks(store, e.id, symbols));
     if (prof) {
       const dt = performance.now() - tEd;
       pAdd("edgesOf", dt);
@@ -1210,28 +1341,26 @@ async function indexOneRepo(
       const probeProg = ws && lang === "typescript" ? parseProgram(e.path, source) : null;
       pAdd("probeParseProgram", prof ? performance.now() - tPr : 0);
       const tPs = prof ? performance.now() : 0;
-      store.replaceSites(
-        layer,
-        repo,
-        e.id,
-        ws
-          ? probeSourceFile({
-              fileId: e.id,
-              path: e.path,
-              source,
-              ws,
-              parsed: pf,
-              parsedOf: (id) => parsed.get(id),
-              resolver,
-              program: probeProg,
-            })
-          : [],
-      );
+      const sites = ws
+        ? probeSourceFile({
+            fileId: e.id,
+            path: e.path,
+            source,
+            ws,
+            parsed: pf,
+            parsedOf: (id) => parsed.get(id),
+            resolver,
+            program: probeProg,
+          })
+        : [];
+      // The stored nodes may hold old lines: the sites this run's own pass covers are left out until the adapters run.
+      const covered = adaptersDeferred ? coveredSites(sites, routes.nodes, routes.edges) : undefined;
+      store.replaceSites(layer, repo, e.id, covered ? sites.filter((x) => !covered.has(x)) : sites);
       pAdd("probeAndReplaceSites", prof ? performance.now() - tPs : 0);
       const tFt = prof ? performance.now() : 0;
       const keep = new Set(symbols.map((s) => s.id));
       if (layer === "working" && old.length > 0) for (const id of oldFtsIds("main", e.id)) keep.add(id);
-      for (const id of old) if (!keep.has(id)) ftsRemove(id);
+      for (const id of old) if (!keep.has(id)) ftsRemove(id, e.path);
       for (const s of symbols) {
         const nameTokens = splitIdentifier(s.name).join(" ");
         if (rebuildFts) {
@@ -1273,7 +1402,8 @@ async function indexOneRepo(
         );
         store.replaceTextSites(layer, repo, textSites);
       }
-      store.replaceRuleStats(layer, repo, routes.ruleStats ?? []);
+      // A deferred run read a part of the repo, so its counts say nothing about the rules: the stored ones stay.
+      if (!adaptersDeferred) store.replaceRuleStats(layer, repo, routes.ruleStats ?? []);
       saveTimedOutRules(store, layer, repo, routes.timedOut ?? []);
     });
     pAdd("textSites", prof ? performance.now() - p0 : 0);
@@ -1304,10 +1434,10 @@ async function indexOneRepo(
         if (written.has(e.id)) continue;
         const file = effFiles.get(e.id);
         if (!file) continue;
-        const fresh = [...edgesOf(e.id), ...(routeEdges.get(e.id) ?? [])];
+        const prevEdges = eff.get(e.id) ?? [];
+        const fresh = [...edgesOf(e.id), ...(routeEdges.get(e.id) ?? []), ...similarLinks(prevEdges)];
         const freshNodes = routeNodes.get(e.id) ?? [];
-        if (sameEdges(fresh, eff.get(e.id) ?? []) && sameNodes(freshNodes, effNodes.get(e.id) ?? []))
-          continue;
+        if (sameEdges(fresh, prevEdges) && sameNodes(freshNodes, effNodes.get(e.id) ?? [])) continue;
         store.replaceFile(layer, file, store.effectiveSymbols({ fileId: e.id }), fresh, freshNodes);
         written.add(e.id);
         result.edges += fresh.length;
@@ -1320,23 +1450,34 @@ async function indexOneRepo(
       const presentById = fastTargeted ? entriesById : new Map(present.map((e) => [e.id, e]));
       const checked = new Set<string>();
       const queue = new Set<string>();
+      /** Files whose imports lead to a change; the rest are queued for their adapter output only. */
+      const importers = new Set<string>();
+      const enqueueImporters = (ids: string[]): void => {
+        for (const id of store.effectiveImporters(ids)) {
+          importers.add(id);
+          enqueue(id);
+        }
+      };
       const enqueue = (id: string): void => {
         if (!checked.has(id) && !written.has(id) && presentById.has(id)) queue.add(id);
       };
       // A file whose working row was just dropped (its content is main's again) changed back, so its importers did too.
       const changedIds = [...written, ...markDeleted, ...clearWorking];
-      for (const id of store.effectiveImporters(changedIds)) enqueue(id);
+      enqueueImporters(changedIds);
+      const liveWorking = new Set<string>();
       if (fastTargeted) {
         // An existing working row may have dropped its import of a file that was just restored (so effectiveImporters
         // no longer lists it); re-check live working rows so they regain the edge and drop back to main (#40).
         for (const r of store.db
           .prepare("SELECT id FROM files WHERE layer = 'working' AND repo = ? AND deleted = 0")
           .all(repo) as { id: string }[]) {
+          liveWorking.add(r.id);
           enqueue(r.id);
         }
       }
       for (const id of opts.reresolve ?? []) enqueue(makeFileId(repo, id));
-      for (const id of store.filesWithAdapterOutput()) enqueue(id);
+      // A deferred run keeps the stored adapter output, so no other file is looked at because of it.
+      if (!adaptersDeferred) for (const id of store.filesWithAdapterOutput()) enqueue(id);
       for (const id of [...routeEdges.keys(), ...routeNodes.keys()]) enqueue(id);
       if (!fastTargeted) {
         const needles = importNeedles([...written, ...clearWorking].map(pathOfFileId), workspaces);
@@ -1369,38 +1510,49 @@ async function indexOneRepo(
           const file = store.effectiveFile(id);
           if (!file) continue;
           const prevEdges = eff.get(id) ?? [];
-          const fresh = [...edgesOf(id), ...(routeEdges.get(id) ?? [])];
-          let nextEdges = fresh;
+          const own = edgesOf(id);
+          const adapterEdges = adaptersDeferred
+            ? prevEdges.filter((e) => {
+                if (!isAdapterEdge(e)) return false;
+                const f = e.dst.startsWith("sym:") ? fileIdOfSymId(e.dst) : undefined;
+                return f === undefined || !changedFileSet.has(f) || liveChangedSyms.has(e.dst);
+              })
+            : (routeEdges.get(id) ?? []);
+          let nextOwn = own;
           if (fastTargeted) {
+            // The SCIP index is not read here, so `own` holds every inferred edge, also those the index ruled out. The
+            // stored edges say which ones it kept: between unchanged files, only those and the SCIP edges stay.
             const prevScip = prevEdges.filter((e) => e.source === "scip");
-            if (prevScip.length > 0) {
+            if (prevScip.length > 0 || (preciseActive && !importers.has(id) && !liveWorking.has(id))) {
+              const key = (e: EdgeRecord): string => `${e.src}\0${e.dst}\0${e.kind}`;
               const keptScip = prevScip.filter((e) => {
                 const targetFile = fileIdOfSymId(e.dst);
                 return (
                   targetFile === undefined || !changedFileSet.has(targetFile) || liveChangedSyms.has(e.dst)
                 );
               });
-              const keptKeys = new Set(keptScip.map((e) => `${e.src}\0${e.dst}\0${e.kind}`));
-              const freshKept = fresh.filter((e) => {
+              const keptKeys = new Set(keptScip.map(key));
+              const prevInferred = new Set(prevEdges.filter((e) => e.source !== "scip").map(key));
+              const keptOwn = own.filter((e) => {
                 if (!scipEdgeKindSet.has(e.kind)) return true;
+                if (keptKeys.has(key(e))) return false;
                 const tf = fileIdOfSymId(e.dst);
-                return (
-                  tf !== undefined && changedFileSet.has(tf) && !keptKeys.has(`${e.src}\0${e.dst}\0${e.kind}`)
-                );
+                return prevInferred.has(key(e)) || (tf !== undefined && changedFileSet.has(tf));
               });
-              nextEdges = [...freshKept, ...keptScip].sort(
-                (a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst) || cmp(a.kind, b.kind),
-              );
+              nextOwn = [...keptOwn, ...keptScip];
             }
           }
-          const freshNodes = routeNodes.get(id) ?? [];
+          const nextEdges = [...nextOwn, ...adapterEdges, ...similarLinks(prevEdges)].sort(
+            (a, b) => cmp(a.src, b.src) || cmp(a.dst, b.dst) || cmp(a.kind, b.kind),
+          );
+          const freshNodes = adaptersDeferred ? (effNodes.get(id) ?? []) : (routeNodes.get(id) ?? []);
           if (sameEdges(nextEdges, prevEdges) && sameNodes(freshNodes, effNodes.get(id) ?? [])) continue;
           store.replaceFile(layer, file, store.effectiveSymbols({ fileId: id }), nextEdges, freshNodes);
           written.add(id);
           changed.push(id);
           result.edges += nextEdges.length;
         }
-        for (const id of store.effectiveImporters(changed)) enqueue(id);
+        enqueueImporters(changed);
       }
     }
 
@@ -1428,6 +1580,16 @@ async function indexOneRepo(
       }
     }
   });
+
+  if (layer === "working" && opts.files !== undefined && sources === undefined) {
+    const before = pendingAdapterFiles(store, repo);
+    const next =
+      adaptersDeferred || newOnFastPath
+        ? [...new Set([...before, ...targets])].sort()
+        : before.filter((p) => pendingNew.has(p) && !targets.has(p));
+    if (next.length !== before.length || adaptersDeferred || newOnFastPath)
+      store.setMeta(pendingAdaptersKey(repo), JSON.stringify(next));
+  }
 
   for (const id of [...written, ...markDeleted, ...clearWorking]) changedOut.add(id);
   const pathOf = (id: string): string => pathOfFileId(id);

@@ -3,6 +3,7 @@ import type { z } from "zod";
 import type { Adapter, AdapterNode } from "../adapters/framework.js";
 import { recipeAdapter } from "../adapters/recipe.js";
 import { BUILTIN_EXCLUDES, loadConfig, matchesAny } from "../config/index.js";
+import { isTestPath } from "../dup/filters.js";
 import type { CodePlumbPaths } from "../paths/index.js";
 import type { EdgeRecord } from "../types.js";
 import { checkRecipeText, type MatchSite, type RuleCheck } from "./check.js";
@@ -106,6 +107,11 @@ export interface GateRuleReport {
    * that timed out, did not compile or met the run's regex budget), which the gate reads as before.
    */
   rejected: number;
+  /**
+   * Of `matches`, those in test files. The index never reads a test file with a code rule, so the lock's evidence leaves
+   * them out: drift compares it with what an index run counts.
+   */
+  inTests: number;
   /** Nodes and edges that exist only because of this rule. */
   emits: number;
   /** The nodes of `emits` per kind (`endpoint`, `table`, ...; reads and writes as `read` and `write`). */
@@ -124,7 +130,8 @@ export interface GateReport {
 export interface GateGraph {
   /** `rules`: the ids of the rules whose emits made the node or edge (a node two rules make lists both). */
   nodes: { id: string; kind: string; label: string; file: string; unreadable: boolean; rules: string[] }[];
-  edges: { key: string; kind: "read" | "write"; rules: string[] }[];
+  /** `at`: the `file:line` of every access the edge stands for (one function's reads of one table are one edge). */
+  edges: { key: string; kind: "read" | "write"; rules: string[]; at?: string[] }[];
   /** The request sites of `request` rules; they are no nodes, so they are listed on their own. */
   requests?: RequestSite[];
   /** Per `request` rule, the matches its receiver check turned away (see `GateRuleReport.rejected`). */
@@ -293,6 +300,7 @@ export function recipeGraph(paths: CodePlumbPaths, text: string): Promise<GateGr
             key,
             kind: e.kind === "reads" ? "read" : "write",
             rules: [...(e.rules ?? [])].sort(),
+            at: e.evidence,
           });
       }
       return {
@@ -335,9 +343,16 @@ const hintOf = (raw: RawRule): string | undefined => {
 
 /**
  * Fills the counts `report` takes from one run of the recipe (`emits`, `nodes`, `unreadable`, `rejected`) for rule `id`,
- * and says whether it passes `yield`.
+ * and says whether it passes `yield`. `sites` are the places the rule matched.
  */
-function measure(report: GateRuleReport, graph: GateGraph, id: string, kind: unknown): boolean {
+function measure(
+  report: GateRuleReport,
+  graph: GateGraph,
+  id: string,
+  kind: unknown,
+  sites: readonly MatchSite[],
+  isText: boolean,
+): boolean {
   const nodes = graph.nodes.filter((n) => n.rules.includes(id));
   const edges = graph.edges.filter((e) => e.rules.includes(id));
   report.emits = nodes.length + edges.length;
@@ -357,9 +372,15 @@ function measure(report: GateRuleReport, graph: GateGraph, id: string, kind: unk
   // A call the receiver check turned away is another object's, no match of this rule: it is in neither number. A
   // rule whose every match was turned away made nothing, and still fails.
   report.rejected = Math.min(graph.rejected?.[id] ?? 0, report.matches);
-  const counted = report.matches - report.rejected;
+  // The index never reads test files with a recipe's code rules, so a match in one cannot make anything either.
+  report.inTests = isText ? 0 : sites.filter((s) => isTestPath(s.file)).length;
+  const counted = report.matches - report.rejected - report.inTests;
+  // Several accesses of one table in one function are one edge, so the yield counts the matches the edges stand for.
+  const at = new Set(edges.flatMap((e) => e.at ?? []));
+  const recorded = sites.filter((s) => at.has(`${s.file}:${s.line}`)).length;
+  const made = report.emits - edges.length + Math.max(edges.length, recorded);
   // A router is a fact the mount graph reads (`basePath` adds a prefix to one), not a node of its own.
-  return kind === "router" || (report.emits > 0 && report.emits >= counted * YIELD_MIN);
+  return kind === "router" || (report.emits > 0 && made >= counted * YIELD_MIN);
 }
 
 /**
@@ -471,6 +492,7 @@ export async function runGate(
       failed: [],
       matches: 0,
       rejected: 0,
+      inTests: 0,
       emits: 0,
       nodes: {},
       unreadable: 0,
@@ -523,13 +545,13 @@ export async function runGate(
 
     // yield, unreadable, conflict: from the nodes and edges that carry the rule's id
     if (engineOk && report.matches > 0 && loaded.recipe) {
-      let yieldOk = measure(report, base, id, kind);
+      let yieldOk = measure(report, base, id, kind, mine, text);
       // A call is claimed by one rule: before a rule fails for what an identical one took, run the recipe without it.
       const twins = yieldOk ? new Set<string>() : twinsOf(id, raw);
       if (twins.size > 0) {
         const rules = rawRules.filter((r, i) => !twins.has(idOf(r, i)));
         const alone = await graphOf(paths, JSON.stringify({ ...asRecord(parsed), rules }));
-        yieldOk = measure(report, alone, id, kind);
+        yieldOk = measure(report, alone, id, kind, mine, text);
       }
       if (!yieldOk) failed.add("yield");
       if (report.unreadable > UNREADABLE_MAX) failed.add("unreadable");

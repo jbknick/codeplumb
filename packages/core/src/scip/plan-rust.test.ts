@@ -34,7 +34,12 @@ function plan(files: Record<string, string>, host: RustOs = "macos") {
     tmpDir,
     out: (id) => join(tmpDir, id, "rust.scip"),
   };
-  return { c, shards: planRust(c, host) };
+  // `cargo.argsFor` is a function, so each test compares the rest; here it must agree with the arguments of the shard.
+  const shards = planRust(c, host).map(({ cargo, ...shard }) => {
+    expect(cargo?.argsFor(cargo.dir)).toEqual(shard.args);
+    return shard;
+  });
+  return { c, shards };
 }
 
 const pkg = (name: string) => `[package]\nname = "${name}"\n`;

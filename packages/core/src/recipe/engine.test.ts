@@ -228,6 +228,8 @@ describe("file endpoints from a Next.js app router", () => {
       ".codeplumb/recipe.json": JSON.stringify(recipe),
       "app/api/a/(g)/[id]/[...rest]/[[...opt]]/route.ts": `export async function GET(r: Request) { return 1; }\nexport function POST() { return 2; }\nexport const DELETE = async () => 3;\nfunction put() {}\nexport { put as PUT };\nexport function helper() {}\n`,
       "app/api/b/route.ts": `async function PATCH() {}\nasync function TRACE() {}\nexport { PATCH, TRACE };\n`,
+      "app/api/c/route.ts": `export { shared as GET } from "../../../lib/handler";\n`,
+      "lib/handler.ts": `export const shared = () => 1;\n`,
       "app/page.ts": `export function GET() {}\n`,
     });
     const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
@@ -241,6 +243,86 @@ describe("file endpoints from a Next.js app router", () => {
     const get = g.nodes.find((n) => n.label === "GET /api/a/:id/*rest/*opt?");
     expect(get?.data).toMatchObject({ method: "GET", path: "/api/a/:id/*rest/*opt?", handler: "GET" });
     expect(g.edges.filter((e) => e.kind === "handles" && e.src === get?.id)).toHaveLength(1);
+    const handlerOf = (label: string) =>
+      g.edges
+        .find((e) => e.kind === "handles" && e.src === g.nodes.find((n) => n.label === label)?.id)
+        ?.dst.split("#")[1];
+    expect(handlerOf("PUT /api/a/:id/*rest/*opt?")).toBe("put");
+    expect(handlerOf("GET /api/c")).toBe("shared");
+  });
+});
+
+describe("file endpoints from a Next.js pages router", () => {
+  const rule = (id: string, body: unknown, method: string | undefined, constraints?: unknown) => ({
+    id,
+    language: "typescript",
+    files: ["**/pages/api/**/*.ts"],
+    rule: body,
+    ...(constraints ? { constraints } : {}),
+    emit: { kind: "fileEndpoint", convention: "next-pages-api", ...(method ? { method } : {}) },
+    examples: { match: [], noMatch: [] },
+  });
+  const recipe = JSON.stringify({
+    version: 1,
+    helpers: [],
+    rules: [
+      rule(
+        "keys",
+        {
+          pattern: { context: "({ $M: $V })", selector: "pair" },
+          inside: {
+            kind: "object",
+            inside: {
+              kind: "arguments",
+              inside: { kind: "call_expression", inside: { kind: "export_statement" } },
+            },
+          },
+        },
+        "$M",
+        { M: { regex: "^(GET|POST)$" } },
+      ),
+      rule("handler", { pattern: "export default async function $F($$$A) { $$$B }" }, undefined),
+      rule(
+        "reexport",
+        { kind: "export_statement", has: { kind: "export_clause", regex: "default" } },
+        undefined,
+      ),
+    ],
+  });
+
+  it("makes an endpoint per method key, or one for all methods, handled by the default export", async () => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "web", version: "0.0.0" }),
+      ".codeplumb/recipe.json": recipe,
+      "src/pages/api/scores/[id].ts": `export default withMiddlewares({ GET: route({ fn: async () => 1 }), POST: route({ fn: async () => 2 }), auth: 1 });\n`,
+      "src/pages/api/health/index.ts": `export default async function handler(req, res) { return 1; }\n`,
+      "src/pages/api/prompts.ts": `export { promptsHandler as default } from "../../lib/prompts.js";\n`,
+      "src/pages/api/v2/prompts.ts": `export { default } from "../prompts.js";\n`,
+      "src/lib/prompts.ts": `export async function promptsHandler(req, res) { return 1; }\n`,
+      "src/pages/home.ts": `export default async function home(req, res) { return 1; }\n`,
+    });
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g).sort()).toEqual([
+      "ALL /api/health",
+      "ALL /api/prompts",
+      "ALL /api/v2/prompts",
+      "GET /api/scores/:id",
+      "POST /api/scores/:id",
+    ]);
+    const handles = g.edges.filter((e) => e.kind === "handles").map((e) => e.dst.replace(/^.*#/, ""));
+    expect(handles.sort()).toEqual(["default", "default", "handler", "promptsHandler", "promptsHandler"]);
+  });
+
+  it("reads an app with its own package.json that no workspace list names", async () => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "root", version: "0.0.0" }),
+      ".codeplumb/recipe.json": recipe,
+      "demo/web/package.json": JSON.stringify({ name: "demo", version: "0.0.0" }),
+      "demo/web/pages/api/a.ts": `export default async function handler(req, res) { return 1; }\n`,
+      "docs/pages/api/b.ts": `export default async function handler(req, res) { return 1; }\n`,
+    });
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    expect(endpointLabels(g)).toEqual(["ALL /api/a"]);
   });
 });
 
@@ -602,5 +684,120 @@ describe("findFunction", () => {
     expect(findFunction(root, "sig")?.text()).toBe("function sig(x?: string): void {}");
     expect(findFunction(root, "t")?.text()).toBe("function t() {}");
     expect(findFunction(root, "missing")).toBeNull();
+  });
+});
+
+describe("a path written as an enum member", () => {
+  const controllers = JSON.stringify({
+    version: 1,
+    helpers: ["const-strings", "mount-graph"],
+    rules: [
+      rule({
+        id: "controller",
+        rule: {
+          kind: "class_declaration",
+          all: [
+            {
+              any: [
+                { has: { kind: "decorator", pattern: "@Controller($B)" } },
+                {
+                  inside: {
+                    kind: "export_statement",
+                    has: { kind: "decorator", pattern: "@Controller($B)" },
+                  },
+                },
+              ],
+            },
+            { has: { field: "name", pattern: "$CLASS" } },
+          ],
+        },
+        emit: { kind: "router", base: "$B" },
+        examples: { match: ["@Controller('a')\nclass A {}"], noMatch: ["class A {}"] },
+      }),
+      rule({
+        id: "get",
+        rule: {
+          kind: "method_definition",
+          all: [
+            { follows: { kind: "decorator", pattern: "@Get($P)" } },
+            { has: { field: "name", pattern: "$H" } },
+          ],
+          inside: {
+            kind: "class_declaration",
+            stopBy: "end",
+            has: { field: "name", pattern: "$CLASS" },
+          },
+        },
+        emit: { kind: "endpoint", receiver: "$CLASS", method: "=GET", path: "$P", handler: "$H" },
+        examples: { match: ["class A { @Get('x') x() {} }"], noMatch: ["class A { x() {} }"] },
+      }),
+    ],
+  });
+  const controller = (base: string, path = "':id'") =>
+    `import { RouteKey } from "./enum";\n@Controller(${base})\nexport class C {\n  @Get(${path})\n  get() {}\n}\n`;
+
+  it("reads the member's text, and keeps a member that is no string as a piece with a reason", async () => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "api" }),
+      ".codeplumb/recipe.json": controllers,
+      "src/enum.ts":
+        "export enum RouteKey {\n  Asset = 'assets',\n  Detail = ':id/detail',\n  Count = 1,\n}\n",
+      "src/imported.ts": controller("RouteKey.Asset"),
+      "src/path.ts": controller("'users'", "RouteKey.Detail"),
+      "src/template.ts": controller("`v2/${RouteKey.Asset}`"),
+      "src/local.ts": `enum Local {\n  Tag = "local",\n}\n${controller("Local.Tag")}`,
+      "src/number.ts": controller("RouteKey.Count"),
+    });
+    const g = await indexGraph(repo.dir, { layer: "working" });
+    expect(endpointLabels(g)).toEqual([
+      "GET /assets/:id",
+      "GET /local/:id",
+      "GET /users/:id/detail",
+      "GET /v2/assets/:id",
+      "GET /{RouteKey.Count}/:id",
+    ]);
+    const unread = g.nodes.filter((n) => n.label.includes("{"));
+    expect(unread.map((n) => (n.data as { reason?: string }).reason)).toEqual([
+      "path is not a literal or const string",
+    ]);
+  });
+});
+
+describe("a router held in a class field", () => {
+  it("is what this.<field> means in the class, when the class gives the field a value once", async () => {
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "app", version: "0.0.0", dependencies: { hono: "^4.0.0" } }),
+      ".codeplumb/recipe.json": adaptersRecipeText(),
+      "src/server.ts": [
+        'import { Hono } from "hono";',
+        "export class Server {",
+        "  private app: Hono;",
+        "  private admin = new Hono();",
+        "  constructor() {",
+        "    this.app = new Hono();",
+        "    this.setup();",
+        "  }",
+        "  private setup() {",
+        '    this.app.get("/", (c) => c.text("x"));',
+        '    [1].forEach(() => this.app.post("/execute", (c) => c.text("x")));',
+        '    this.admin.get("/users", (c) => c.text("x"));',
+        '    this.app.route("/admin", this.admin);',
+        // `this` of a plain function is not the server.
+        '    (function (this: any) { this.app.get("/other", (c: any) => c.text("x")); })();',
+        "  }",
+        "}",
+        "export class Cache {",
+        "  app = new Map<string, number>();",
+        '  read() { return this.app.get("/cached"); }',
+        "}",
+        "export class Swapped {",
+        "  app = new Hono();",
+        '  swap(next: Hono) { this.app = next; this.app.get("/swapped", (c) => c.text("x")); }',
+        "}",
+        "",
+      ].join("\n"),
+    });
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] as never });
+    expect(endpointLabels(g)).toEqual(["GET /", "GET /admin/users", "POST /execute"]);
   });
 });

@@ -118,10 +118,11 @@ export function listTextFiles(root: string, globs: readonly string[]): { path: s
   } catch {
     return [];
   }
+  const isMatch = picomatch([...globs], { dot: true });
   const out: { path: string; text: string }[] = [];
   for (const p of listed) {
     if (out.length >= MAX_TEXT_FILES) break;
-    if (!picomatch.isMatch(p, [...globs], { dot: true })) continue;
+    if (!isMatch(p)) continue;
     try {
       const abs = join(root, p);
       // A symbolic link, or a path that resolves outside the repo (a linked directory), is never read.
@@ -147,6 +148,8 @@ interface TableNode {
   reason?: string;
   file: AdapterFileContext;
   data: Record<string, unknown>;
+  /** The workspace's own code names the table (a model or a binding), unlike a table only a SQL statement creates. */
+  modelled: boolean;
   /** The rules that declared or used the table. */
   rules: Set<string>;
 }
@@ -211,6 +214,9 @@ export function applyDataAccess(args: DataAccessArgs): {
   return new DataAccess(args, recipe).run();
 }
 
+/** `\\"`, `\\'` and a backslash before a backtick, as written in source, are the quotes of a SQL name. */
+const unescapeQuotes = (raw: string): string => raw.replace(/\\(["'`])/g, "$1");
+
 class DataAccess {
   private readonly nodes: TableNode[] = [];
   private readonly byName = new Map<string, TableNode>();
@@ -261,7 +267,10 @@ class DataAccess {
   // ------------------------------------------------------------------------------------------------------
   // Tables
 
-  /** Adds a table; a table of the same name that is not a binding is the same table. */
+  /**
+   * Adds a table; a table of the same name that is not a binding is the same table, except a model that two workspaces
+   * declare when neither depends on the other: each has its own.
+   */
   private addTable(
     name: string,
     file: AdapterFileContext,
@@ -275,6 +284,10 @@ class DataAccess {
   ): TableNode {
     const key = name.toLowerCase();
     let t = opts.binding ? undefined : this.byName.get(key);
+    if (t && opts.model && !t.runtime && t.modelled && !this.related(t.file, file))
+      t = this.nodes.find(
+        (x) => !x.runtime && x.name.toLowerCase() === key && x.modelled && this.related(x.file, file),
+      );
     if (!t) {
       t = {
         id: this.alloc.take(tableId(this.a.repo, name)),
@@ -282,11 +295,13 @@ class DataAccess {
         runtime: false,
         file,
         data,
+        modelled: false,
         rules: new Set(),
       };
       this.nodes.push(t);
       if (!this.byName.has(key)) this.byName.set(key, t);
     }
+    if (opts.model || opts.binding) t.modelled = true;
     if (this.cur) t.rules.add(this.cur);
     if (opts.sym) this.bySym.set(opts.sym, t);
     if (opts.exportName) push(this.byExport, opts.exportName, t);
@@ -308,6 +323,7 @@ class DataAccess {
       reason,
       file,
       data: { name, reason, file: file.path, line },
+      modelled: false,
       rules: new Set(this.cur ? [this.cur] : []),
     };
     this.nodes.push(t);
@@ -623,9 +639,41 @@ class DataAccess {
   // ------------------------------------------------------------------------------------------------------
   // Resolving a table
 
-  /** The tables a model (entity, class, collection, export) name stands for. */
-  private resolveModel(model: string): TableNode[] {
+  private readonly reach = new Map<string, ReadonlySet<string>>();
+
+  /** The ids of the workspaces a workspace depends on, directly or not, and its own. */
+  private reachOf(ws: WorkspaceRecord): ReadonlySet<string> {
+    const hit = this.reach.get(ws.id);
+    if (hit) return hit;
+    const out = new Set([ws.id]);
+    const queue = [ws];
+    for (let w = queue.pop(); w; w = queue.pop())
+      for (const d of this.a.workspaces)
+        if (!out.has(d.id) && w.deps.includes(d.name)) {
+          out.add(d.id);
+          queue.push(d);
+        }
+    this.reach.set(ws.id, out);
+    return out;
+  }
+
+  /** Whether two files are in one workspace, or one's workspace depends on the other's. */
+  private related(a: AdapterFileContext, b: AdapterFileContext): boolean {
+    return this.reachOf(a.ws).has(b.ws.id) || this.reachOf(b.ws).has(a.ws.id);
+  }
+
+  /**
+   * The tables a model (entity, class, collection, export) name stands for in `file`: of several, those of its own
+   * workspace, else those of a workspace it depends on, else all.
+   */
+  private resolveModel(model: string, file: AdapterFileContext): TableNode[] {
     const viaModel = this.byModel.get(normalizeModel(model));
+    if (viaModel && viaModel.length > 1) {
+      const own = viaModel.filter((t) => t.file.ws.id === file.ws.id);
+      if (own.length > 0) return own;
+      const near = viaModel.filter((t) => this.reachOf(file.ws).has(t.file.ws.id));
+      if (near.length > 0) return near;
+    }
     if (viaModel) return viaModel;
     for (const c of tableCandidates(model, this.naming)) {
       const t = this.byName.get(c.toLowerCase());
@@ -634,12 +682,12 @@ class DataAccess {
     return [];
   }
 
-  private resolveTableName(name: string): TableNode[] {
-    const direct = this.resolveModel(name);
+  private resolveTableName(name: string, file: AdapterFileContext): TableNode[] {
+    const direct = this.resolveModel(name, file);
     if (direct.length > 0) return direct;
     // `users as u`, `users u`: the first word is the table.
     const first = /^\s*([A-Za-z_][\w.$]*)\s+(?:as\s+)?\w+\s*$/i.exec(name)?.[1];
-    return first ? this.resolveModel(first) : [];
+    return first ? this.resolveModel(first, file) : [];
   }
 
   private hitsOf(tables: TableNode[], conf: "high" | "low" = "high"): Hit[] {
@@ -654,11 +702,11 @@ class DataAccess {
     const line = n.range().start.line + 1;
     if (k === "string") {
       const s = this.constText(file, n);
-      return s === null ? [] : this.hitsOf(this.resolveTableName(s));
+      return s === null ? [] : this.hitsOf(this.resolveTableName(s, file));
     }
     if (k === "template_string") {
       const s = this.constText(file, n);
-      if (s !== null) return this.hitsOf(this.resolveTableName(s));
+      if (s !== null) return this.hitsOf(this.resolveTableName(s, file));
       return [
         { table: this.runtimeTable(n.text(), "table name is built at runtime", file, line), conf: "low" },
       ];
@@ -676,8 +724,12 @@ class DataAccess {
       const sym = symbolForName(file.parsed, file.fileId, name, file.resolver);
       if (sym) {
         const t = this.bySym.get(sym);
-        return t ? [{ table: t, conf: "high" }] : [];
+        if (t) return [{ table: t, conf: "high" }];
       }
+      // `const USERS = "users"`: the name of a table, not a table. A parameter of the same name hides the constant.
+      const text = enclosingParameter(n, name) ? null : this.constText(file, n);
+      if (text !== null) return this.hitsOf(this.resolveTableName(text, file));
+      if (sym) return [];
       const imp = file.parsed?.imports.find((i) => i.local === name && i.imported !== "*");
       if (imp)
         return (this.byExport.get(imp.imported) ?? []).map((table) => ({ table, conf: "low" as const }));
@@ -750,7 +802,7 @@ class DataAccess {
     if (emit.table) for (const t of captureNodes(m, emit.table)) hits.push(...this.tablesOfExpr(file, t));
     if (emit.model) {
       for (const n of captureNodes(m, emit.model))
-        hits.push(...this.hitsOf(this.resolveModel(this.constText(file, n) ?? n.text())));
+        hits.push(...this.hitsOf(this.resolveModel(this.constText(file, n) ?? n.text(), file)));
     }
     if (hits.length === 0 && emit.receiver && emit.receiverDecl) {
       const recv = captureNode(m, emit.receiver);
@@ -760,13 +812,13 @@ class DataAccess {
         const v = this.receivers.check(
           emit.receiverDecl,
           decl,
-          (model) => !!model && this.resolveModel(model).length > 0,
+          (model) => !!model && this.resolveModel(model, file).length > 0,
         );
         if (v.status === "failed") {
           this.skipRule(m.rule.id, v.result);
           return;
         }
-        if (v.status === "hit") hits.push(...this.hitsOf(this.resolveModel(v.group as string)));
+        if (v.status === "hit") hits.push(...this.hitsOf(this.resolveModel(v.group as string, file)));
       }
     }
     // The line of a call is the line of its method name, so a chain `db\n.select()\n.from(t)` reports the `.from`.
@@ -934,7 +986,7 @@ class DataAccess {
     if (emit.model) {
       for (const n of this.goNodes(m, emit.model)) {
         const name = this.goModelName(file, n);
-        if (name) hits.push(...this.hitsOf(this.resolveModel(name)));
+        if (name) hits.push(...this.hitsOf(this.resolveModel(name, file)));
       }
     }
     // The line of a call is the line of its method name, so a chain `db\n.Where()\n.Find()` reports the `.Find`.
@@ -967,7 +1019,7 @@ class DataAccess {
   /** A table expression of a Go rule: a string or a constant, else a name that is only known at run time. */
   private tablesOfGoExpr(file: AdapterFileContext, node: SgNode): Hit[] {
     const s = this.goConstText(file, node);
-    if (s !== null) return this.hitsOf(this.resolveTableName(s));
+    if (s !== null) return this.hitsOf(this.resolveTableName(s, file));
     const k = kindOf(node);
     if (k !== "identifier" && k !== "selector_expression" && k !== "binary_expression") return [];
     const line = node.range().start.line + 1;
@@ -1042,9 +1094,9 @@ class DataAccess {
               if (!e) continue;
               exprs.push(e);
               text += placeholder(exprs.length - 1);
-            } else if (ck !== "`") text += c.text();
+            } else if (ck !== "`") text += unescapeQuotes(c.text());
           }
-        } else text = n.text().slice(1, -1);
+        } else text = unescapeQuotes(n.text().slice(1, -1));
         const p = n.parent();
         const tagged =
           kindOf(n) === "template_string" &&

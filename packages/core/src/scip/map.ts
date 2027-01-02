@@ -765,7 +765,8 @@ const unquote = (s: string): string =>
 /**
  * Whether a document is no longer the file that was indexed, and which of its definitions do not match the file. When
  * the document carries its text (most indexers do not) the hashes of the two texts are compared. Otherwise the index
- * holds no hash, so the file is stale when it was modified after the index file was written (`indexMtimeMs`), when a
+ * holds no hash, so the file is stale when its content is not what CodePlumb recorded when it made the index
+ * (`indexedHash`) or, with no record, when it was modified after the index file was written (`indexMtimeMs`), when a
  * range lies outside it, or when more than max(1, ceil(5%)) of the checked definitions of non-local symbols do not
  * spell the symbol's name at their range (a quoted name is compared without its quotes; `<...>` and `.ctor` names are
  * not checked). The mismatching definitions of a document that is not stale are returned, to be left unmapped.
@@ -775,7 +776,8 @@ function isStale(
   file: ScipSourceFile,
   lines: string[],
   indexMtimeMs: number,
-  ignoreMtime = false,
+  ignoreMtime: boolean,
+  indexedHash: string | undefined,
 ): { stale: boolean; mismatched: Set<ScipOccurrence> } {
   const mismatched = new Set<ScipOccurrence>();
   if (doc.text !== undefined) {
@@ -783,7 +785,10 @@ function isStale(
       createHash("sha256").update(Buffer.from(doc.text, "utf8")).digest("hex") !== file.contentHash;
     return { stale, mismatched };
   }
-  if (!ignoreMtime && file.mtimeMs > indexMtimeMs) return { stale: true, mismatched };
+  // A branch switch and back touches files without changing them, so a known hash decides, not the time.
+  if (indexedHash !== undefined) {
+    if (indexedHash !== file.contentHash) return { stale: true, mismatched };
+  } else if (!ignoreMtime && file.mtimeMs > indexMtimeMs) return { stale: true, mismatched };
   const encoding = doc.positionEncoding;
   let checked = 0;
   for (const o of doc.occurrences) {
@@ -994,6 +999,13 @@ export function matchDefinition<
   return undefined;
 }
 
+export interface MapScipOptions {
+  ignoreMtime?: boolean;
+  root?: string;
+  /** The content hashes of the files an index was made from, when they are known (`scipHashesOf`). */
+  hashesOf?: (indexFile: string) => Map<string, string> | undefined;
+}
+
 /**
  * Reads a SCIP index and maps it onto the files and symbols of the repo (spec section 11, precise mode); the one-file
  * form of `mapScipFiles`.
@@ -1001,7 +1013,7 @@ export function matchDefinition<
 export function mapScip(
   indexFile: string,
   lookup: (relativePath: string) => ScipSourceFile | undefined,
-  opts: { ignoreMtime?: boolean; root?: string } = {},
+  opts: MapScipOptions = {},
 ): Promise<ScipResult> {
   return mapScipFiles([indexFile], lookup, opts);
 }
@@ -1029,7 +1041,7 @@ export function mapScip(
 export async function mapScipFiles(
   indexFiles: readonly string[],
   lookup: (relativePath: string) => ScipSourceFile | undefined,
-  opts: { ignoreMtime?: boolean; root?: string } = {},
+  opts: MapScipOptions = {},
 ): Promise<ScipResult> {
   const stats = emptyStats();
   /**
@@ -1061,6 +1073,7 @@ export async function mapScipFiles(
 
   for (const indexFile of indexFiles) {
     const indexMtimeMs = (await fs.promises.stat(indexFile)).mtimeMs;
+    const hashes = opts.hashesOf?.(indexFile);
     let prefix: string | undefined;
     for await (const item of readScip(indexFile)) {
       if (item.kind === "metadata") {
@@ -1080,7 +1093,7 @@ export async function mapScipFiles(
       const lines = file.source.split(/\r?\n/);
       fixLineBreaks(doc, file.source, lines, langIdByExtension(path));
       if (langIdByExtension(path) === "java") fixJavaTabColumns(doc, lines);
-      const check = isStale(doc, file, lines, indexMtimeMs, opts.ignoreMtime === true);
+      const check = isStale(doc, file, lines, indexMtimeMs, opts.ignoreMtime === true, hashes?.get(path));
       if (check.stale) {
         stats.stale++;
         continue;

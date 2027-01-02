@@ -134,25 +134,115 @@ function siblingTestCandidates(sourcePath: string): string[] {
   ];
 }
 
-function detectJsRunner(root: string): "vitest" | "jest" | "node" {
+/** `script`: the package has a `test` script, but it names no runner that takes files, so the script itself is run. */
+type JsRunner = "vitest" | "jest" | "playwright" | "bun" | "mocha" | "node" | "script";
+
+interface JsPackage {
+  deps: Record<string, string>;
+  testScript: string;
+}
+
+function readPackage(dir: string): JsPackage | undefined {
   try {
-    const pkgPath = path.join(root, "package.json");
-    if (!existsSync(pkgPath)) return "vitest";
-    const pkg = JSON.parse(readFileSync(pkgPath, "utf8")) as {
+    const pkg = JSON.parse(readFileSync(path.join(dir, "package.json"), "utf8")) as {
       dependencies?: Record<string, string>;
       devDependencies?: Record<string, string>;
       scripts?: Record<string, string>;
     };
-    const allDeps = { ...pkg.dependencies, ...pkg.devDependencies };
-    if ("vitest" in allDeps) return "vitest";
-    if ("jest" in allDeps) return "jest";
-    const testScript = pkg.scripts?.test ?? "";
-    if (testScript.includes("jest")) return "jest";
-    if (testScript.includes("vitest")) return "vitest";
-    return "node";
+    return {
+      deps: { ...pkg.dependencies, ...pkg.devDependencies },
+      testScript: typeof pkg.scripts?.test === "string" ? pkg.scripts.test : "",
+    };
   } catch {
-    return "vitest";
+    return undefined;
   }
+}
+
+/** The unit-test runner a package.json names, in its dependencies or its `test` script. */
+function unitRunner(pkg: JsPackage | undefined): "vitest" | "jest" | undefined {
+  if (!pkg) return undefined;
+  if ("vitest" in pkg.deps) return "vitest";
+  if ("jest" in pkg.deps) return "jest";
+  if (pkg.testScript.includes("jest")) return "jest";
+  if (pkg.testScript.includes("vitest")) return "vitest";
+  return undefined;
+}
+
+/** How a package with neither Vitest nor Jest runs its tests, from its `test` script; undefined when it has none. */
+function scriptRunner(pkg: JsPackage): "bun" | "mocha" | "node" | "script" | undefined {
+  const script = pkg.testScript;
+  if (script === "" || /^\s*(?:echo|exit|true)\b/.test(script)) return undefined;
+  if (/\bbun test\b/.test(script)) return "bun";
+  if (/\bnode\b.*\s--test\b/.test(script)) return "node";
+  return /(?:^|[\s/])mocha\b/.test(script) ? "mocha" : "script";
+}
+
+const PLAYWRIGHT_IMPORT_RE = /["']@playwright\/test["']/;
+
+interface JsRun {
+  runner: JsRunner;
+  /** Repo-relative folder to run in (`.` is the root). */
+  dir: string;
+  /** The `--config` the package's own `test` script passes. */
+  config?: string;
+}
+
+/**
+ * How a JavaScript or TypeScript test file runs. The root package.json decides when it names a runner; otherwise the
+ * nearest package.json above the file that does, in whose folder the runner finds its config. A file of a package with
+ * Playwright is a Playwright test when it imports `@playwright/test` or the package has no other runner. With no such
+ * runner anywhere above the file, the `test` script of the nearest package below the root decides.
+ */
+function jsRunOf(root: string, file: string, read: (dir: string) => JsPackage | undefined): JsRun {
+  const dirs: string[] = [];
+  for (let d = path.posix.dirname(file); d !== "." && d !== "/"; d = path.posix.dirname(d)) dirs.push(d);
+  const rootPkg = read(".");
+  for (const dir of [...dirs, "."]) {
+    const pkg = read(dir);
+    if (!pkg) continue;
+    const unit = unitRunner(pkg);
+    if ("@playwright/test" in pkg.deps) {
+      let text = "";
+      try {
+        text = readFileSync(path.join(root, file), "utf8").slice(0, 200_000);
+      } catch {
+        // a deleted test file: the package's runners decide
+      }
+      if (!(unit ?? unitRunner(rootPkg)) || PLAYWRIGHT_IMPORT_RE.test(text))
+        return { runner: "playwright", dir };
+    }
+    if (unit && !unitRunner(rootPkg)) {
+      const config = /(?:^|\s)(?:--config|-c)[ =]([\w./-]+)/.exec(pkg.testScript)?.[1];
+      return { runner: unit, dir, ...(config && dir !== "." ? { config } : {}) };
+    }
+  }
+  const atRoot = unitRunner(rootPkg);
+  if (atRoot) return { runner: atRoot, dir: "." };
+  for (const dir of dirs) {
+    const pkg = read(dir);
+    const runner = pkg && scriptRunner(pkg);
+    if (runner) return { runner, dir };
+  }
+  const own = rootPkg && scriptRunner(rootPkg);
+  if (own === "bun" || own === "mocha") return { runner: own, dir: "." };
+  return { runner: rootPkg ? "node" : "vitest", dir: "." };
+}
+
+function jsCommand(run: JsRun, files: readonly string[], scope: TestSelectScope): string {
+  const rel = run.dir === "." ? files : files.map((f) => f.slice(run.dir.length + 1));
+  const args = scope === "full_suite" && run.runner !== "node" ? "" : ` ${rel.map(shQuote).join(" ")}`;
+  const config = run.config ? ` --config ${shQuote(run.config)}` : "";
+  const nested = run.dir !== ".";
+  const command = {
+    jest: `npx jest${config}${args}`,
+    vitest: `${nested ? "npx" : "pnpm"} vitest run${config}${args}`,
+    playwright: `npx playwright test${args}`,
+    bun: `bun test${args}`,
+    mocha: `npx mocha${args}`,
+    node: `node --test${args}`,
+    script: "npm test",
+  }[run.runner];
+  return nested ? `(cd ${shQuote(run.dir)} && ${command})` : command;
 }
 
 /** Emits POSIX shell-quoted test commands grouped by language/runner. Never executes tests. */
@@ -177,27 +267,21 @@ export function buildTestCommands(
 
   const out: TestCommand[] = [];
   if (jsFiles.length > 0) {
-    const runner = detectJsRunner(root);
-    const quoted = jsFiles.map(shQuote).join(" ");
-    if (runner === "jest") {
-      out.push({
-        runner: "jest",
-        command: scope === "full_suite" ? "npx jest" : `npx jest ${quoted}`,
-        files: jsFiles,
-      });
-    } else if (runner === "node") {
-      out.push({
-        runner: "node",
-        command: `node --test ${quoted}`,
-        files: jsFiles,
-      });
-    } else {
-      out.push({
-        runner: "vitest",
-        command: scope === "full_suite" ? "pnpm vitest run" : `pnpm vitest run ${quoted}`,
-        files: jsFiles,
-      });
+    const packages = new Map<string, JsPackage | undefined>();
+    const read = (dir: string): JsPackage | undefined => {
+      if (!packages.has(dir)) packages.set(dir, readPackage(path.join(root, dir)));
+      return packages.get(dir);
+    };
+    const groups = new Map<string, { run: JsRun; files: string[] }>();
+    for (const f of jsFiles) {
+      const run = jsRunOf(root, f, read);
+      const key = `${run.dir}\0${run.runner}`;
+      const group = groups.get(key) ?? { run, files: [] };
+      group.files.push(f);
+      groups.set(key, group);
     }
+    for (const [, { run, files }] of [...groups].sort(([a], [b]) => (a < b ? -1 : 1)))
+      out.push({ runner: run.runner, command: jsCommand(run, files, scope), files });
   }
   if (pyFiles.length > 0) {
     out.push({

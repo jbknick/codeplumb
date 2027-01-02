@@ -44,4 +44,5 @@ export {
   runIndexers,
   type Shard,
   scipDirOf,
+  scipHashesOf,
 } from "./run.js";

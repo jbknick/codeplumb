@@ -5,6 +5,7 @@ import { pathOfFileId } from "../ids.js";
 import type { ParsedFile } from "../parse/index.js";
 import type { ResolveContext, Resolver } from "../resolve/index.js";
 import type { Lang, SymbolKind, WorkspaceRecord } from "../types.js";
+import { sharingDirs } from "../workspace/dirs.js";
 import type { detectWorkspaces, WorkspaceDetectionConfig } from "../workspace/index.js";
 import { clojure } from "./clojure/index.js";
 import { buildLanguage } from "./engine/module.js";
@@ -160,10 +161,10 @@ export function detectAllWorkspaces(
   config: WorkspaceDetectionConfig,
   repo: string,
 ): WorkspaceRecord[] {
-  const ts = typescript.detectWorkspaces(root, config, repo);
-  const packWs = MODULES.filter((m) => m !== typescript).flatMap((m) =>
-    m.detectWorkspaces(root, config, repo),
-  );
+  const { ts, packWs } = sharingDirs(() => ({
+    ts: typescript.detectWorkspaces(root, config, repo),
+    packWs: MODULES.filter((m) => m !== typescript).flatMap((m) => m.detectWorkspaces(root, config, repo)),
+  }));
   if (packWs.length === 0) return ts;
   const tsKept = ts.length > 1 || existsSync(join(root, "package.json")) || hasTypeScriptFiles(root);
   return [...(tsKept ? ts : []), ...packWs].sort((a, b) => cmp(a.dir, b.dir) || cmp(a.id, b.id));

@@ -172,7 +172,16 @@ function rootsOf(tree: Tree): number[] {
   return roots;
 }
 
-/** Routes for links the layered placement did not see, around the placed boxes. */
+/**
+ * Corners the searches for the extra routes of one map may visit together (about 2 s of work on a map of hundreds of
+ * workspaces). A count, not a time: the same data gives the same picture on every machine.
+ */
+const EXTRA_ROUTE_EFFORT = 6000;
+
+/**
+ * Routes for links the layered placement did not see, around the placed boxes. The shortest links are routed first;
+ * when a very large map has used up the effort, the links that are left run straight.
+ */
 function addExtraRoutes(placed: Placed, pairs: [number, number][]): void {
   const boxes = placed.boxes;
   const sorted = [...pairs].sort((p, q) => {
@@ -186,6 +195,7 @@ function addExtraRoutes(placed: Placed, pairs: [number, number][]): void {
     outCount.set(a, (outCount.get(a) ?? 0) + 1);
     inCount.set(b, (inCount.get(b) ?? 0) + 1);
   }
+  const todo: { key: string; start: Pt; s1: Pt; e1: Pt; end: Pt; a: number; b: number }[] = [];
   const outSeen = new Map<number, number>();
   const inSeen = new Map<number, number>();
   for (const [a, b] of sorted) {
@@ -217,12 +227,22 @@ function addExtraRoutes(placed: Placed, pairs: [number, number][]): void {
       s1 = [start[0], start[1] + (below ? stub : -stub)];
       e1 = [end[0], end[1] + (below ? -stub : stub)];
     }
-    const obstacles = [...boxes]
-      .filter(([i]) => i !== a && i !== b)
-      .map(([, r]) => ({ x0: r.x - 18, y0: r.y - 18, x1: r.x + r.w + 18, y1: r.y + r.h + 18 }));
-    const mid = routeAround(s1, e1, obstacles);
-    const pts = [start, ...mid, end];
-    placed.routes.set(`${a}>${b}`, pts);
+    todo.push({ key: `${a}>${b}`, start, s1, e1, end, a, b });
+  }
+  const inflated = [...boxes].map(([i, r]) => ({
+    i,
+    box: { x0: r.x - 18, y0: r.y - 18, x1: r.x + r.w + 18, y1: r.y + r.h + 18 },
+  }));
+  const effort = { left: EXTRA_ROUTE_EFFORT };
+  const length = (t: { s1: Pt; e1: Pt }): number => Math.hypot(t.e1[0] - t.s1[0], t.e1[1] - t.s1[1]);
+  const mids = new Map<string, Pt[]>();
+  for (const t of [...todo].sort((p, q) => length(p) - length(q) || (p.key < q.key ? -1 : 1))) {
+    const obstacles = inflated.filter((o) => o.i !== t.a && o.i !== t.b).map((o) => o.box);
+    mids.set(t.key, routeAround(t.s1, t.e1, obstacles, effort));
+  }
+  for (const { key, start, end } of todo) {
+    const pts = [start, ...(mids.get(key) as Pt[]), end];
+    placed.routes.set(key, pts);
     for (const [px, py] of pts) {
       placed.width = Math.max(placed.width, px);
       placed.height = Math.max(placed.height, py);

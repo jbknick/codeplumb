@@ -156,7 +156,10 @@ export function planRust(c: PlanContext, host: RustOs = hostOs()): Shard[] {
   const workspaces = manifests.filter((m) => m.workspace);
   const roots = manifests.filter((m) => m.workspace || !workspaces.some((w) => isMember(w, m.dir)));
 
-  const config = ["--config-path", writeConfig(c)];
+  const config = writeConfig(c);
+  const argsFor =
+    (id: string, configPath: string) =>
+    (dir: string): string[] => ["scip", dir, "--output", c.out(id), "--config-path", configPath];
   // The files that name another target's cfg, by the root they belong to and the target.
   const rootDirs = roots.map((r) => r.dir);
   const ownRoot = (f: string): string => ancestors(f).find((d) => rootDirs.includes(d)) ?? ".";
@@ -179,7 +182,8 @@ export function planRust(c: PlanContext, host: RustOs = hostOs()): Shard[] {
     TARGETS.filter((t) => named.get(dir)?.has(t.os)).map((t) => ({
       id: `${id}-${t.os}`,
       cwd: c.root,
-      args: ["scip", dir, "--output", c.out(`${id}-${t.os}`), "--config-path", writeConfig(c, t)],
+      args: argsFor(`${id}-${t.os}`, writeConfig(c, t))(dir),
+      cargo: { dir, argsFor: argsFor(`${id}-${t.os}`, writeConfig(c, t)) },
       files: named.get(dir)?.get(t.os) ?? 0,
     }));
 
@@ -188,7 +192,8 @@ export function planRust(c: PlanContext, host: RustOs = hostOs()): Shard[] {
       {
         id: "main",
         cwd: c.root,
-        args: ["scip", ".", "--output", c.out("main"), ...config],
+        args: argsFor("main", config)("."),
+        cargo: { dir: ".", argsFor: argsFor("main", config) },
         files: c.files.length,
       },
       ...targetPasses("main", "."),
@@ -213,7 +218,8 @@ export function planRust(c: PlanContext, host: RustOs = hostOs()): Shard[] {
       {
         id,
         cwd: c.root,
-        args: ["scip", r.dir, "--output", c.out(id), ...config],
+        args: argsFor(id, config)(r.dir),
+        cargo: { dir: r.dir, argsFor: argsFor(id, config) },
         files: counts.get(r.dir) ?? 0,
       },
       ...targetPasses(id, r.dir),

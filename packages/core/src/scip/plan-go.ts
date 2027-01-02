@@ -25,6 +25,23 @@ function moduleDirs(c: PlanContext): string[] {
   return [...dirs].filter((d) => fs.existsSync(path.join(c.root, d === "." ? "" : d, "go.mod"))).sort();
 }
 
+/**
+ * Why the go tool cannot load the module in `dir`: its module path holds a character Go allows in none, as in the
+ * `go.mod` of a project template (`module {{name}}/api`). Undefined when it can.
+ */
+function templateModule(root: string, dir: string): string | undefined {
+  const file = dir === "." ? "go.mod" : `${dir}/go.mod`;
+  try {
+    const name = /^module[ \t]+(.+?)[ \t]*(?:\/\/.*)?$/m.exec(
+      fs.readFileSync(path.join(root, file), "utf8"),
+    )?.[1];
+    if (name === undefined || /^["`]?[A-Za-z0-9\-._~/]+["`]?$/.test(name)) return undefined;
+    return `${file} is a template: its module path is not a Go module path`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The operating systems and architectures the go tool knows (`go tool dist list`), for file names and build lines. */
 const KNOWN_OS = new Set([
   "aix",
@@ -257,7 +274,7 @@ export function planGo(c: PlanContext, goos: readonly string[] = [], host: GoTar
     let id = single ? "main" : slug(dir);
     for (let n = 2; used.has(id); n++) id = `${slug(dir)}-${n}`;
     used.add(id);
-    return { dir, id };
+    return { dir, id, skip: templateModule(c.root, dir) };
   });
   const counts = new Map<string, number>();
   if (!single) {
@@ -271,7 +288,7 @@ export function planGo(c: PlanContext, goos: readonly string[] = [], host: GoTar
     }
   }
   const files = (dir: string): number => (single ? c.files.length : (counts.get(dir) ?? 0));
-  const shard = (dir: string, id: string, env?: Record<string, string>): Shard => {
+  const shard = (dir: string, id: string, env?: Record<string, string>, skip?: string): Shard => {
     const args = single ? ["index"] : ["index", "--module-root", dir];
     return {
       id,
@@ -279,11 +296,13 @@ export function planGo(c: PlanContext, goos: readonly string[] = [], host: GoTar
       args: [...args, "--output", c.out(id)],
       ...(env ? { env } : {}),
       files: files(dir),
+      ...(skip === undefined ? {} : { skip }),
     };
   };
-  const out = hosts.map((h) => shard(h.dir, h.id));
+  const out = hosts.map((h) => shard(h.dir, h.id, undefined, h.skip));
   for (const os of [...new Set(goos)]) {
-    for (const h of hosts) out.push(shard(h.dir, `${h.id}-${slug(os)}`, { GOOS: os }));
+    for (const h of hosts)
+      if (h.skip === undefined) out.push(shard(h.dir, `${h.id}-${slug(os)}`, { GOOS: os }));
   }
   // The files the host build and the configured passes exclude, grouped by module and by the pass that builds them.
   const configured = [...new Set(goos)].map((os) => ({ goos: os, goarch: host.goarch }));
@@ -312,7 +331,7 @@ export function planGo(c: PlanContext, goos: readonly string[] = [], host: GoTar
         (m.dir === "." || f.startsWith(`${m.dir}/`)) && (!best || m.dir.length > best.dir.length) ? m : best,
       undefined,
     );
-    if (!h) continue;
+    if (!h || h.skip !== undefined) continue;
     let key: string | undefined;
     let env: Record<string, string> = {};
     for (const os of AUTO_OS) {

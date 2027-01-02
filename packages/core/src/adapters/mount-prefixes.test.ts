@@ -61,6 +61,23 @@ describe("mount prefixes: built-in Hono adapter", () => {
   });
 });
 
+describe("mount prefixes: a router exported as the default under its own name", () => {
+  const files = {
+    "package.json": JSON.stringify({ name: "api", dependencies: { hono: "4" } }),
+    "src/files.ts":
+      'import { Hono } from "hono";\nconst route = new Hono();\nroute.get("/raw", (c) => c.text(""));\nexport default route;\n',
+    "src/group.ts":
+      'import { Hono } from "hono";\nimport raw from "./files";\nexport const group = new Hono();\ngroup.route("/", raw);\n',
+    "src/app.ts":
+      'import { Hono } from "hono";\nimport { group } from "./group";\nconst app = new Hono();\napp.route("/api/files", group);\n',
+  };
+  it("keeps every prefix on the way", async () => {
+    const repo = await makeRepo(files);
+    const g = await indexGraph(repo.dir, { adapters: builtIn });
+    expect(g.nodes.filter((n) => n.kind === "endpoint").map((n) => n.label)).toEqual(["GET /api/files/raw"]);
+  });
+});
+
 describe("mount prefixes: recipe adapter", () => {
   it("keeps the prefix of a router built with type arguments, for Hono and OpenAPIHono", async () => {
     expect(await labels(recipe)).toEqual(expect.arrayContaining([...typed, ...typedDoc]));

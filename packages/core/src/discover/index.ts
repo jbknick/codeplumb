@@ -17,6 +17,8 @@ export interface DiscoveredFile {
 
 /** Files larger than this are skipped (issue #12 step 5). */
 export const MAX_FILE_BYTES = 1024 * 1024;
+/** The count last reported for a root in this process. */
+const warnedTooLarge = new Map<string, number>();
 
 /**
  * Sensitive path patterns (spec section 5). Matched by path only, never by content.
@@ -325,6 +327,10 @@ export function discoverFiles(
     if (r.tooLarge) tooLarge++;
     else if (r.file) out.push(r.file);
   }
-  if (tooLarge > 0) process.stderr.write(`codeplumb: skipped ${tooLarge} file(s) larger than 1 MB\n`);
+  // One command lists the files several times (indexing, recipe checks); the same count is said once.
+  if (tooLarge > 0 && warnedTooLarge.get(root) !== tooLarge) {
+    warnedTooLarge.set(root, tooLarge);
+    process.stderr.write(`codeplumb: skipped ${tooLarge} file(s) larger than 1 MB\n`);
+  }
   return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
 }

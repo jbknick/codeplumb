@@ -268,3 +268,115 @@ describe("text rules and model naming", () => {
     ]);
   });
 });
+
+describe("a model that several workspaces declare", () => {
+  const graph = async (deps: Record<string, Record<string, string>>) => {
+    const pkg = (name: string) => JSON.stringify({ name, private: true, dependencies: deps[name] ?? {} });
+    const schema = "model Post {\n  id Int\n}\n";
+    const use = (fn: string) => `declare const db: any;\nexport const ${fn} = () => db.post.findMany();\n`;
+    const repo = await makeRepo({
+      "package.json": JSON.stringify({ name: "root", private: true, workspaces: ["apps/*"] }),
+      ".codeplumb/recipe.json": JSON.stringify({
+        version: 1,
+        helpers: ["resolve-names"],
+        rules: [
+          {
+            id: "model",
+            language: "text",
+            files: ["**/*.schema"],
+            rule: { regex: "^model (\\w+) \\{" },
+            emit: { kind: "table", name: "$1", model: "$1" },
+            examples: { match: ["model Post {"], noMatch: ["enum Post {"] },
+          },
+          {
+            id: "read",
+            language: "typescript",
+            rule: { pattern: "db.$MODEL.findMany($$$A)" },
+            emit: { kind: "read", model: "$MODEL" },
+            examples: { match: ["db.post.findMany();"], noMatch: ["db.post.count();"] },
+          },
+        ],
+      }),
+      "apps/a/package.json": pkg("a"),
+      "apps/a/db.schema": schema,
+      "apps/a/use.ts": use("fromA"),
+      "apps/b/package.json": pkg("b"),
+      "apps/b/db.schema": schema,
+      "apps/b/use.ts": use("fromB"),
+      "apps/c/package.json": pkg("c"),
+      "apps/c/use.ts": use("fromC"),
+    });
+    const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+    const home = (id: string) =>
+      g.nodes
+        .find((n) => n.id === id)
+        ?.ws?.split(":")
+        .pop();
+    return {
+      tables: g.nodes.filter((n) => n.kind === "table").length,
+      reads: g.edges
+        .filter((e) => e.kind === "reads")
+        .map((e) => `${e.src.split("#")[1]} ${home(e.dst)} ${e.confidence}`)
+        .sort(),
+    };
+  };
+
+  it("is one table for each, and a read goes to the table of its own workspace or of one it depends on", async () => {
+    expect(await graph({ c: { b: "workspace:*" } })).toEqual({
+      tables: 2,
+      reads: ["fromA a high", "fromB b high", "fromC b high"],
+    });
+  });
+
+  it("is a low-confidence read of each when nothing says which", async () => {
+    expect((await graph({})).reads).toEqual(["fromA a high", "fromB b high", "fromC a low", "fromC b low"]);
+  });
+
+  it("is one table when one of the workspaces depends on the other", async () => {
+    expect((await graph({ b: { a: "workspace:*" } })).tables).toBe(1);
+  });
+});
+
+it("a read through a string constant, of this file or an imported one, is a read of the table it names", async () => {
+  const repo = await makeRepo({
+    "package.json": JSON.stringify({ name: "app", private: true }),
+    ".codeplumb/recipe.json": JSON.stringify({
+      version: 1,
+      helpers: ["resolve-names", "const-strings"],
+      rules: [
+        {
+          id: "key",
+          language: "typescript",
+          rule: { pattern: "define($K)" },
+          emit: { kind: "table", name: "$K" },
+          examples: { match: ["define('x');"], noMatch: ["other('x');"] },
+        },
+        {
+          id: "get",
+          language: "typescript",
+          rule: { pattern: "store.get($K)" },
+          emit: { kind: "read", table: "$K" },
+          examples: { match: ["store.get('x');"], noMatch: ["store.put('x');"] },
+        },
+      ],
+    }),
+    "keys.ts": 'export const SEEN = "seen";\ndeclare const define: any;\ndefine(SEEN);\n',
+    "use.ts": [
+      'import { SEEN } from "./keys";',
+      "declare const store: any;",
+      'const OTHER = "nothing-declares-this";',
+      'const LOCAL = "seen";',
+      "export const local = () => store.get(LOCAL);",
+      "export function hidden(LOCAL: string) {\n  return store.get(LOCAL);\n}",
+      "export const imported = () => store.get(SEEN);",
+      "export const undeclared = () => store.get(OTHER);",
+    ].join("\n"),
+  });
+  const g = await indexGraph(repo.dir, { adapters: [recipeAdapter] });
+  expect(
+    g.edges
+      .filter((e) => e.kind === "reads")
+      .map((e) => `${e.src.split("#")[1]} ${e.confidence}`)
+      .sort(),
+  ).toEqual(["hidden low", "imported high", "local high"]);
+});

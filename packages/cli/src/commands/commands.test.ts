@@ -252,6 +252,17 @@ describe("codeplumb init", () => {
     }
   });
 
+  it("index prints the same totals as init for the same repository", async () => {
+    const fx = await fixture("pnpm-turbo");
+    const totals = (out: string) =>
+      [...out.matchAll(/^ *(?:Indexed (\d+) files|(?:symbols|function-like|edges): +(\d+))/gm)].map(
+        (m) => m[1] ?? m[2],
+      );
+    const init = totals(run(fx.dir, ["init"]).out);
+    expect(init).toHaveLength(4);
+    expect(totals(run(fx.dir, ["index"]).out)).toEqual(init);
+  });
+
   it("--estimate prints every estimate field for pnpm-turbo and makes no model calls", async () => {
     const fx = await fixture("pnpm-turbo");
     const r = run(fx.dir, ["init", "--estimate"]);
@@ -320,7 +331,7 @@ describe("bundled CLI: vector tables and embeddings", () => {
     expect(r.code).toBe(0);
     const db = openBundleDb();
     try {
-      expect(db.getMeta("schema_version")).toBe("37");
+      expect(db.getMeta("schema_version")).toBe("38");
       expect(db.getMeta("vec_available")).toBe("1");
       expect(db.getMeta("embed_model")).toBe("jinaai/jina-embeddings-v2-base-code");
       expect(db.getMeta("embed_dim")).toBe("768");

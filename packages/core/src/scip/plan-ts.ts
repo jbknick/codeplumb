@@ -389,13 +389,20 @@ interface Unit {
   explicit?: boolean;
 }
 
-/** Greedy sequential packing of units into groups of at most `limit` files (an oversize unit is its own group). */
-function pack(units: Unit[], limit: number): Unit[][] {
+/**
+ * Greedy sequential packing of units into groups of at most `limit` files (an oversize unit is its own group). `fits`
+ * says whether a unit may join a group.
+ */
+function pack(
+  units: Unit[],
+  limit: number,
+  fits: (group: Unit[], u: Unit) => boolean = () => true,
+): Unit[][] {
   const groups: Unit[][] = [];
   let cur: Unit[] = [];
   let n = 0;
   for (const u of units) {
-    if (cur.length > 0 && n + u.files.length > limit) {
+    if (cur.length > 0 && (n + u.files.length > limit || !fits(cur, u))) {
       groups.push(cur);
       cur = [];
       n = 0;
@@ -453,17 +460,29 @@ function ownPaths(pkgAbs: string): { baseUrl?: string; paths?: Record<string, st
   return configPaths(cfg);
 }
 
+/** Whether two alias tables map one pattern to different targets (`@/*` of two apps): one program cannot hold both. */
+function aliasConflict(a: Record<string, string[]>, b: Record<string, string[]>): boolean {
+  return Object.entries(b).some(([k, v]) => a[k] !== undefined && a[k].join("\0") !== v.join("\0"));
+}
+
 /**
  * The shards of scip-typescript (spec section 11). Few files: one shard, as before (the root `tsconfig.json`, or a
- * generated one). Otherwise the files are grouped by workspace package; a package whose `tsconfig.json` extends only
+ * generated one), unless there is no root `tsconfig.json` and a package sets `paths` or `baseUrl`, which one program
+ * for the whole repo would not read. Otherwise the files are grouped by workspace package; a package whose `tsconfig.json` extends only
  * what exists on disk is a project (shards `p1..pn`, projects as positional arguments), the rest go into generated
  * tsconfigs (`g1..gn`).
  */
 export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHARD_FILES): Shard[] {
   const limit = Math.max(1, shardFiles);
-  if (c.files.length <= limit) {
+  const pkgDirs = [...new Set(c.packages.map((p) => posix(path.normalize(p)).replace(/\/$/, "")))]
+    .filter((p) => p !== "." && p !== "")
+    .sort((a, b) => b.length - a.length);
+  const aliases = new Map(pkgDirs.map((p) => [p, ownPaths(path.join(c.root, p))]));
+  const hasRoot = fs.existsSync(path.join(c.root, "tsconfig.json"));
+  const byPackage = !hasRoot && [...aliases.values()].some((a) => a.baseUrl || a.paths);
+  if (c.files.length <= limit && !byPackage) {
     const out = c.out("main");
-    if (fs.existsSync(path.join(c.root, "tsconfig.json"))) {
+    if (hasRoot) {
       const cfg = path.join(c.root, "tsconfig.json");
       const used = projectsFor(c, cfg, c.files, "main");
       if (used.length === 0) return restShards(c, c.files, limit);
@@ -496,9 +515,6 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
   }
 
   const indexed = new Set(c.files);
-  const pkgDirs = [...new Set(c.packages.map((p) => posix(path.normalize(p)).replace(/\/$/, "")))]
-    .filter((p) => p !== "." && p !== "")
-    .sort((a, b) => b.length - a.length);
   const byDir = new Map<string, string[]>();
   for (const f of [...c.files].sort()) {
     const dir = pkgDirs.find((p) => f.startsWith(`${p}/`)) ?? "";
@@ -543,7 +559,17 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
   });
 
   const rootOwn = ownPaths(c.root);
-  pack(pieces, limit).forEach((group, i) => {
+  const fits = (group: Unit[], u: Unit): boolean => {
+    const own = aliases.get(u.dir);
+    return !group.some((g) => {
+      const other = aliases.get(g.dir);
+      return (
+        aliasConflict(other?.paths ?? {}, own?.paths ?? {}) ||
+        (other?.baseUrl !== undefined && own?.baseUrl !== undefined && other.baseUrl !== own.baseUrl)
+      );
+    });
+  };
+  pack(pieces, limit, fits).forEach((group, i) => {
     const id = `g${i + 1}`;
     const include: string[] = [];
     const files: string[] = [];
@@ -555,7 +581,8 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
     for (const u of group) {
       const abs = u.dir === "" ? c.root : path.join(c.root, u.dir);
       if (u.explicit) {
-        include.push(...u.files.map((f) => posix(path.join(c.root, f))));
+        // Not in `include`: TypeScript makes one regular expression of it, and thousands of paths are too large for one.
+        files.push(...u.files.map((f) => posix(path.join(c.root, f))));
       } else {
         include.push(`${posix(abs)}/**/*`);
         files.push(
@@ -568,7 +595,7 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
           if (p.startsWith(`${u.dir}/`) && !here.has(p)) exclude.push(posix(path.join(c.root, p)));
       }
       if (u.dir !== "") {
-        const own = ownPaths(abs);
+        const own = aliases.get(u.dir) ?? {};
         baseUrl ??= own.baseUrl;
         for (const [k, v] of Object.entries(own.paths ?? {})) paths[k] ??= v;
       }
@@ -591,7 +618,11 @@ export function planTypescript(c: PlanContext, shardFiles: number = DEFAULT_SHAR
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(
       file,
-      JSON.stringify({ compilerOptions, include, exclude, ...(files.length > 0 ? { files } : {}) }),
+      JSON.stringify({
+        compilerOptions,
+        ...(include.length > 0 ? { include, exclude } : {}),
+        ...(files.length > 0 ? { files } : {}),
+      }),
     );
     shards.push({ id, cwd: c.root, args: ["index", file, "--output", c.out(id)], files: count(group) });
   });

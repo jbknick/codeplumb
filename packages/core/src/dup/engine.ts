@@ -191,8 +191,8 @@ function push<K, V>(map: Map<K, V[]>, key: K, value: V): void {
   else map.set(key, [value]);
 }
 
-/** Function-like symbols with `stmtCount >= 3` of the chosen layer view, minus tests, fixtures and generated files. */
-function buildIndex(store: Store, layer: "effective" | "main"): DupIndex {
+/** Function-like symbols with `stmtCount >= 3` of the chosen layer view (of `lang` only, when given), minus tests, fixtures and generated files. */
+function buildIndex(store: Store, layer: "effective" | "main", lang?: Lang): DupIndex {
   const rows = store.db
     .prepare(
       `WITH eff_files AS (${LAYER_FILES(layer)})
@@ -200,10 +200,10 @@ function buildIndex(store: Store, layer: "effective" | "main"): DupIndex {
               s.shape_hash, s.minhash, s.near_minhash, s.renamed_hash
        FROM symbols s JOIN eff_files f ON f.id = s.file_id AND f.layer = s.layer
        WHERE f.deleted = 0 AND s.kind IN (${KINDS_SQL}) AND s.stmt_count >= ${MIN_INDEXED_STMTS}
-         AND s.exact_hash != ''
+         AND s.exact_hash != ''${lang === undefined ? "" : " AND f.lang = @lang AND s.lang = @lang"}
        ORDER BY s.id`,
     )
-    .all() as SymbolRow[];
+    .all(...(lang === undefined ? [] : [{ lang }])) as SymbolRow[];
   const index: DupIndex = {
     generation: store.generation(),
     entries: [],
@@ -256,14 +256,17 @@ function buildIndex(store: Store, layer: "effective" | "main"): DupIndex {
   return index;
 }
 
-const cache = new WeakMap<Store, DupIndex>();
+const cache = new WeakMap<Store, Map<Lang, DupIndex>>();
 
-function effectiveIndex(store: Store): DupIndex {
+/** The index of one language: a duplicate is never of another one, and a hook has no time to read a second language. */
+function effectiveIndex(store: Store, lang: Lang): DupIndex {
   const gen = store.generation();
-  const hit = cache.get(store);
+  const byLang = cache.get(store) ?? new Map<Lang, DupIndex>();
+  cache.set(store, byLang);
+  const hit = byLang.get(lang);
   if (hit && hit.generation === gen) return hit;
-  const built = buildIndex(store, "effective");
-  cache.set(store, built);
+  const built = buildIndex(store, "effective", lang);
+  byLang.set(lang, built);
   return built;
 }
 
@@ -598,7 +601,7 @@ export async function findDuplicatesDetailed(
   const config = opts.config ?? loadConfigForDb(store.db.name);
   const skipped: DupSkip[] = [];
   const candidates = runTiers({
-    index: effectiveIndex(store),
+    index: effectiveIndex(store, f.lang),
     f,
     thresholds: thresholdsFor(config, f.lang),
     ignore: config.duplicates.ignore,

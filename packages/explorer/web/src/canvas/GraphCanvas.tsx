@@ -307,6 +307,8 @@ function FlatGraphCanvas({
         maxCameraRatio: 12,
         stagePadding: 30,
         autoRescale: true,
+        // Built while the view is hidden or being swapped, the box has no width yet: the resize observer fits it later.
+        allowInvalidContainer: true,
       },
     } as never) as Sigma;
 

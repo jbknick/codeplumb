@@ -2,6 +2,7 @@ import path from "node:path";
 import {
   dumpGraph,
   ensureDataDir,
+  indexCounts,
   indexRepo,
   type Layer,
   LONG_CREATE_WAIT_MS,
@@ -75,11 +76,13 @@ export function registerIndex(program: Command): void {
               await rebuildSimilarEdges(store, opts.files ? { repo: paths.repo } : {});
             }
             if (!opts.files) for (const line of recipeLines(r)) process.stderr.write(`${line}\n`);
+            // A full run reports what the index now holds, as init does; a targeted run, what it wrote.
+            const totals = opts.layer === "main" && !opts.files ? { ...r, ...indexCounts(store) } : r;
             if (opts.dump) {
-              for (const line of summaryLines(r, paths.dataDir)) process.stderr.write(`${line}\n`);
+              for (const line of summaryLines(totals, paths.dataDir)) process.stderr.write(`${line}\n`);
               writeStdout(`${JSON.stringify(dumpGraph(store), null, 2)}\n`);
             } else {
-              for (const line of summaryLines(r, paths.dataDir)) process.stdout.write(`${line}\n`);
+              for (const line of summaryLines(totals, paths.dataDir)) process.stdout.write(`${line}\n`);
             }
           } finally {
             store.close();

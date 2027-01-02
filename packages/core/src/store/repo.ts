@@ -104,8 +104,8 @@ export interface Store {
   mainFiles(): FileRecord[];
   /** Symbols of the main layer only, of files that are not deleted there, ordered by id. */
   mainSymbols(): SymbolRecord[];
-  /** Edges of the main layer only, of files that are not deleted there, ordered by source, target and kind. */
-  mainEdges(): EdgeRecord[];
+  /** Edges of the main layer only, of files that are not deleted there, ordered by source, target and kind; `kinds` keeps those kinds only. */
+  mainEdges(kinds?: readonly EdgeRecord["kind"][]): EdgeRecord[];
   /** Effective edges stored on the given files (all kinds), ordered like `effectiveEdges`. One query for the lot. */
   effectiveEdgesOfFiles(fileIds: readonly string[]): EdgeRecord[];
   /** Effective adapter nodes stored on the given files, ordered by id. */
@@ -741,10 +741,12 @@ export function createStore(db: Database, entryRepo?: string): Store {
         WHERE s.layer = 'main' AND f.deleted = 0 ORDER BY s.id`;
       return (stmt(sql).all() as SymbolRow[]).map(toSymbol);
     },
-    mainEdges() {
+    mainEdges(kinds) {
+      const only = kinds === undefined ? "" : "AND e.kind IN (SELECT value FROM json_each(?))";
       const sql = `SELECT e.* FROM edges e JOIN files f ON f.id = e.file_id AND f.layer = e.layer
-        WHERE e.layer = 'main' AND f.deleted = 0 ORDER BY e.src, e.dst, e.kind`;
-      return (stmt(sql).all() as EdgeRow[]).map(toEdge);
+        WHERE e.layer = 'main' AND f.deleted = 0 ${only} ORDER BY e.src, e.dst, e.kind`;
+      const args = kinds === undefined ? [] : [JSON.stringify(kinds)];
+      return (stmt(sql).all(...args) as EdgeRow[]).map(toEdge);
     },
     effectiveEdgesOfFiles(fileIds) {
       if (fileIds.length === 0) return [];

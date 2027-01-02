@@ -388,6 +388,68 @@ describe("working layer", () => {
     expect(afterDrop).toEqual([keepId]);
     store.close();
   });
+
+  it("fastTargeted keeps the inferred edges and duplicate links stored beside SCIP edges, and adds none the index ruled out", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "codeplumb-scip-keep-"));
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-scip-data-"));
+    dataDirs.push(dir, data);
+    mkdirSync(join(dir, "src"), { recursive: true });
+    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "scip-keep", type: "module" }));
+    writeFileSync(join(dir, "src/target.ts"), "export function hit() { return 1; }\n");
+    writeFileSync(
+      join(dir, "src/other.ts"),
+      "export function kept() { return 1; }\nexport function ruledOut() { return 2; }\n",
+    );
+    writeFileSync(
+      join(dir, "src/caller.ts"),
+      'import { kept, ruledOut } from "./other";\nimport { hit } from "./target";\nexport function run() { return hit() + kept() + ruledOut(); }\n',
+    );
+    spawnSync("git", ["init", "-q", "-b", "main"], { cwd: dir });
+    spawnSync("git", ["add", "-A"], { cwd: dir });
+    spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init"], {
+      cwd: dir,
+    });
+    const paths = resolvePaths(dir, { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data });
+    await indexRepo(paths, { layer: "main", precise: false });
+
+    // The main layer as a precise run leaves it: `hit` from the index, `kept` inferred, `ruledOut` dropped.
+    const store = openStore(paths.dbPath, { overlayPath: paths.overlayPath, repo: paths.repo });
+    const callerId = `file:${paths.repo}:src/caller.ts`;
+    const symId = (file: string, name: string) => `sym:${paths.repo}:src/${file}.ts#${name}`;
+    const callerFile = store.effectiveFile(callerId);
+    if (!callerFile) throw new Error("missing callerFile");
+    const inferred = store.effectiveEdgesOfFiles([callerId]).filter((e) => e.kind !== "depends_on");
+    expect(inferred.some((e) => e.dst === symId("other", "ruledOut"))).toBe(true);
+    store.replaceFile("main", callerFile, store.effectiveSymbols({ fileId: callerId }), [
+      ...inferred
+        .filter((e) => !(e.kind === "calls" && e.dst === symId("other", "ruledOut")))
+        .map((e) =>
+          e.kind === "calls" && e.dst === symId("target", "hit") ? { ...e, source: "scip" as const } : e,
+        ),
+      {
+        src: symId("caller", "run"),
+        dst: symId("other", "kept"),
+        kind: "similar_to",
+        confidence: "high",
+        count: 1,
+        evidence: [],
+        fileId: callerId,
+      },
+    ]);
+    const links = () =>
+      store
+        .effectiveEdgesOfFiles([callerId])
+        .filter((e) => e.kind === "calls" || e.kind === "similar_to")
+        .map((e) => `${e.kind} ${e.dst.split("#")[1]}`)
+        .sort();
+    const before = ["calls hit", "calls kept", "similar_to kept"];
+    expect(links()).toEqual(before);
+
+    writeFileSync(join(dir, "src/target.ts"), "export function hit() { return 10; }\n");
+    await indexRepo(paths, { layer: "working", files: ["src/target.ts"], store });
+    expect(links()).toEqual(before);
+    store.close();
+  });
 });
 
 describe("ParseCache.get and LazyParsedMap loader", () => {

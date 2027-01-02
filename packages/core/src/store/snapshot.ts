@@ -64,13 +64,29 @@ export function snapshotStore(store: Store): Store {
       return files.slice();
     },
   };
-  return new Proxy(store, {
+  const snap = new Proxy(store, {
     get(target, prop, receiver) {
       if (typeof prop === "string" && prop in overrides) return overrides[prop as keyof Store];
       const v = Reflect.get(target, prop, receiver);
       return typeof v === "function" ? v.bind(target) : v;
     },
   });
+  derived.set(snap, new Map());
+  return snap;
+}
+
+/** Values built from a snapshot's rows, by key; they live as long as the snapshot. */
+const derived = new WeakMap<Store, Map<string, unknown>>();
+
+/**
+ * `build()`, kept for the life of `store` when it is a snapshot (its rows never change), and built on every call for a
+ * live store. The caller must not change the value.
+ */
+export function perSnapshot<T>(store: Store, key: string, build: () => T): T {
+  const kept = derived.get(store);
+  if (!kept) return build();
+  if (!kept.has(key)) kept.set(key, build());
+  return kept.get(key) as T;
 }
 
 const snapshots = new WeakMap<Store, { generation: string; snap: Store }>();

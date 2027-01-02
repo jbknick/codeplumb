@@ -11,6 +11,7 @@ import {
 import { EVIDENCE_CAP } from "./resolve/index.js";
 import { nodeInfo } from "./search/node.js";
 import { type Store, safeRepo } from "./store/index.js";
+import { perSnapshot } from "./store/snapshot.js";
 import type { AdapterNodeRecord, EdgeKind, EdgeRecord } from "./types.js";
 
 /**
@@ -192,6 +193,53 @@ interface Visit {
   low: boolean;
 }
 
+const UP_KINDS: EdgeKind[] = [
+  "reads",
+  "writes",
+  "calls",
+  "renders",
+  "uses_hook",
+  "handles",
+  "requests",
+  "serves",
+];
+
+const push = (map: Map<string, EdgeRecord[]>, key: string, e: EdgeRecord): void => {
+  const list = map.get(key);
+  if (list) list.push(e);
+  else map.set(key, [e]);
+};
+
+/** Every edge a down trace follows, by source, loaded once so the walk never runs a query per node. */
+function downIndex(store: Store): Map<string, EdgeRecord[]> {
+  const bySrc = new Map<string, EdgeRecord[]>();
+  for (const e of store.effectiveEdges({ kind: DOWN_KINDS })) push(bySrc, e.src, e);
+  for (const list of bySrc.values()) {
+    list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.dst, b.dst) || cmp(a.src, b.src));
+  }
+  return bySrc;
+}
+
+/** Every edge an up trace follows, by target (`handles` apart), and the endpoints a request reaches. */
+function upIndex(store: Store): {
+  byDst: Map<string, EdgeRecord[]>;
+  handlesByDst: Map<string, EdgeRecord[]>;
+  hasRequest: Set<string>;
+} {
+  const byDst = new Map<string, EdgeRecord[]>();
+  const handlesByDst = new Map<string, EdgeRecord[]>();
+  const hasRequest = new Set<string>();
+  for (const e of store.effectiveEdges({ kind: UP_KINDS })) {
+    if (e.kind === "requests") hasRequest.add(e.dst);
+    push(e.kind === "handles" ? handlesByDst : byDst, e.dst, e);
+  }
+  for (const list of byDst.values()) list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.src, b.src));
+  for (const list of handlesByDst.values()) {
+    list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.dst, b.dst) || cmp(a.src, b.src));
+  }
+  return { byDst, handlesByDst, hasRequest };
+}
+
 /** Traces from a target; null when the target is unknown. */
 export function trace(store: Store, target: string, opts: TraceOptions = {}): TraceResult | null {
   const start = resolveTraceTarget(store, target);
@@ -287,19 +335,7 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
   let expansions = 0;
 
   if (direction === "down") {
-    // Preload all relevant outgoing edges once so BFS never rebuilds eff_files per node.
-    const bySrc = new Map<string, EdgeRecord[]>();
-    for (const e of store.effectiveEdges({ kind: DOWN_KINDS })) {
-      let list = bySrc.get(e.src);
-      if (!list) {
-        list = [];
-        bySrc.set(e.src, list);
-      }
-      list.push(e);
-    }
-    for (const list of bySrc.values()) {
-      list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.dst, b.dst) || cmp(a.src, b.src));
-    }
+    const bySrc = perSnapshot(store, "trace:down", () => downIndex(store));
     const spanKeySet = new Map<string, Set<string>>();
 
     for (let qi = 0; qi < queue.length; qi++) {
@@ -366,41 +402,7 @@ export function trace(store: Store, target: string, opts: TraceOptions = {}): Tr
       if (truncated) break;
     }
   } else {
-    const UP_KINDS: EdgeKind[] = [
-      "reads",
-      "writes",
-      "calls",
-      "renders",
-      "uses_hook",
-      "handles",
-      "requests",
-      "serves",
-    ];
-    // Preload all relevant incoming edges once so upward trace never scans SQLite per node/edge.
-    const byDst = new Map<string, EdgeRecord[]>();
-    const handlesByDst = new Map<string, EdgeRecord[]>();
-    const hasRequest = new Set<string>();
-    for (const e of store.effectiveEdges({ kind: UP_KINDS })) {
-      if (e.kind === "requests") hasRequest.add(e.dst);
-      if (e.kind === "handles") {
-        let list = handlesByDst.get(e.dst);
-        if (!list) {
-          list = [];
-          handlesByDst.set(e.dst, list);
-        }
-        list.push(e);
-      } else {
-        let list = byDst.get(e.dst);
-        if (!list) {
-          list = [];
-          byDst.set(e.dst, list);
-        }
-        list.push(e);
-      }
-    }
-    for (const list of byDst.values()) list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.src, b.src));
-    for (const list of handlesByDst.values())
-      list.sort((a, b) => cmp(a.kind, b.kind) || cmp(a.dst, b.dst) || cmp(a.src, b.src));
+    const { byDst, handlesByDst, hasRequest } = perSnapshot(store, "trace:up", () => upIndex(store));
 
     /** Reverse `handles` from `h`: endpoints whose (inline) handler span `h` was left through. */
     const endpointsOf = (h: string) => {

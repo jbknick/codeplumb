@@ -137,6 +137,34 @@ describe("readInstructionFiles", () => {
 });
 
 describe("staleRefs", () => {
+  it("accepts an ignored folder that is not there, from the root and from the file's folder", () => {
+    const dir = repo({ ".gitignore": ".cache/\n", "pkg/.gitignore": "/out-files/\n", "pkg/AGENTS.md": "x" });
+    const text = "Output is in `test/.cache/`, `test/.cache/routers` and `out-files/a`, not in `test/gone/`";
+    const refs = staleRefs(dir, [{ id: "r", path: "pkg/AGENTS.md", line: 1, text, section: "" }]);
+    expect(refs.map((s) => s.untrusted_ref)).toEqual(["test/gone"]);
+  });
+  it("accepts a declared dependency's binary after pnpm, and a branch name, but not after npm run", () => {
+    const dir = repo({
+      "package.json": JSON.stringify({ scripts: { test: "x" }, devDependencies: { vitest: "5.0.0" } }),
+      "AGENTS.md": "x",
+    });
+    const refs = (text: string) =>
+      staleRefs(dir, [{ id: "r", path: "AGENTS.md", line: 1, text, section: "" }]).map(
+        (s) => s.untrusted_ref,
+      );
+    expect(refs("Run `pnpm vitest run <file>`, `yarn run vitest`; branch `feat/login-form`")).toEqual([]);
+    expect(refs("Run `npm run vitest`")).toEqual(["vitest"]);
+    expect(refs("Run `pnpm run vitest`, `pnpm gone`")).toEqual(["vitest", "gone"]);
+    expect(refs("See `feat/login.ts`")).toEqual(["feat/login.ts"]);
+  });
+  it("does not read a protocol method, a media type or another repository as a path", () => {
+    const dir = repo({ "src/real.ts": "", "pkg/lib/a.ts": "", "pkg/AGENTS.md": "x" });
+    const text =
+      "`tools/list`, `notifications/tools/list_changed`, `text/plain`, `acme/website`, `io.example.protocol/ui`, " +
+      "`src/gone`, `lib/gone`, `old/sub/`, `old/file.ts`";
+    const refs = staleRefs(dir, [{ id: "r", path: "pkg/AGENTS.md", line: 1, text, section: "" }]);
+    expect(refs.map((s) => s.untrusted_ref)).toEqual(["src/gone", "lib/gone", "old/sub", "old/file.ts"]);
+  });
   it("flags a missing path and a missing script, not existing ones", () => {
     const dir = repo({
       "package.json": JSON.stringify({ scripts: { check: "x", "readme:media": "y" } }),
@@ -185,6 +213,21 @@ describe("staleRefs", () => {
     const rules = splitRules({ path: "AGENTS.md", text: `- ${text}\n` });
     const out = staleRefs(dir, rules);
     expect(out.map((s) => [s.kind, s.untrusted_ref])).toEqual([["path", "src/deleted-module.ts"]]);
+  });
+
+  it("accepts a path written from a nested folder and a script of another package.json", () => {
+    const dir = repo({
+      "package.json": JSON.stringify({ scripts: { "check:rpc": "x" } }),
+      "apps/web/package.json": JSON.stringify({ scripts: { typecheck: "y" } }),
+      "apps/web/src/content/demo/cell.tsx": "",
+      "apps/web/AGENTS.md": "- ok\n",
+    });
+    const text =
+      "See `demo/cell.tsx`, `content/demo/` and `emo/cell.tsx`. Run `pnpm check:rpc`, `npm run typecheck -w web`, `pnpm gone`.";
+    const stale = (path: string) =>
+      staleRefs(dir, splitRules({ path, text: `- ${text}\n` })).map((s) => s.untrusted_ref);
+    expect(stale("apps/web/AGENTS.md")).toEqual(["emo/cell.tsx", "gone"]);
+    expect(stale("AGENTS.md")).toEqual(["emo/cell.tsx", "gone"]);
   });
 
   describe("linear-time scanning (CodeQL polynomial regex alerts)", () => {

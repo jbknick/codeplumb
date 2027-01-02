@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { type Dirent, existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { type Dirent, existsSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import picomatch from "picomatch";
 import { BUILTIN_EXCLUDES, matchesAny } from "../config/index.js";
 import { workspaceId } from "../ids.js";
 import { langIdByExtension } from "../lang/langs.js";
 import type { ExportsEntry, WorkspaceRecord } from "../types.js";
+import { dirEntries } from "./dirs.js";
 
 /** The slice of CodePlumbConfig (spec section 5) that workspace detection reads. */
 export interface WorkspaceDetectionConfig {
@@ -117,8 +118,20 @@ function tsconfigReferenceDirs(root: string): string[] {
   return [...dirs];
 }
 
-/** Minimal parser for the `packages:` list of pnpm-workspace.yaml. */
-function parsePnpmPackages(text: string): string[] {
+/**
+ * Minimal parser for the `packages:` list of pnpm-workspace.yaml, as a block or an inline list. Null when the file has
+ * no `packages` key: pnpm also keeps its settings there, so such a file says nothing about workspaces.
+ */
+function parsePnpmPackages(text: string): string[] | null {
+  const unquote = (s: string): string => s.trim().replace(/^(['"])(.*)\1$/, "$2");
+  const inline = /^packages[ \t]*:[ \t]*\[([^\]]*)\]/m.exec(text);
+  if (inline)
+    return (inline[1] ?? "")
+      .replace(/(^|\s)#.*$/gm, "")
+      .split(",")
+      .map(unquote)
+      .filter((g) => g !== "");
+  if (!/^packages[ \t]*:/m.test(text)) return null;
   const out: string[] = [];
   let inList = false;
   for (const raw of text.split(/\r?\n/)) {
@@ -129,7 +142,7 @@ function parsePnpmPackages(text: string): string[] {
       continue;
     }
     const m = inList ? /^\s*-\s*(.+?)\s*$/.exec(line) : null;
-    if (m?.[1]) out.push(m[1].replace(/^(['"])(.*)\1$/, "$2"));
+    if (m?.[1]) out.push(unquote(m[1]));
   }
   return out;
 }
@@ -144,7 +157,7 @@ function walkMarkers(root: string, files: string[], pruneExcluded: boolean): Map
     const abs = rel === "." ? root : join(root, rel);
     let entries: Dirent[];
     try {
-      entries = readdirSync(abs, { withFileTypes: true });
+      entries = dirEntries(abs);
     } catch {
       return;
     }
@@ -321,8 +334,8 @@ function buildRecord(
 }
 
 /**
- * Detect workspaces: pnpm-workspace.yaml, then package.json `workspaces`, then Nx
- * project.json files, then the projects the root tsconfig.json references, then every directory holding a package.json (built-in excludes and git-ignored paths skipped), else a single root workspace. The root is always `ws:<repo>:.`.
+ * Detect workspaces: the `packages` of pnpm-workspace.yaml, then package.json `workspaces`, then Nx
+ * project.json files (the root has an nx.json; otherwise they only add to what the next rules find), then the projects the root tsconfig.json references, then every directory holding a package.json (built-in excludes and git-ignored paths skipped), else a single root workspace. The root is always `ws:<repo>:.`.
  */
 export function detectWorkspaces(
   root: string,
@@ -332,17 +345,21 @@ export function detectWorkspaces(
   const rootPkg = readJson(join(root, "package.json"));
   const pnpmFile = join(root, "pnpm-workspace.yaml");
   const npmGlobs = packageJsonWorkspaces(rootPkg);
+  const pnpmGlobs = existsSync(pnpmFile) ? parsePnpmPackages(readFileSync(pnpmFile, "utf8")) : null;
   let dirs: string[];
-  if (existsSync(pnpmFile)) {
-    dirs = expandGlobs(root, parsePnpmPackages(readFileSync(pnpmFile, "utf8")), "package.json");
+  if (pnpmGlobs) {
+    dirs = expandGlobs(root, pnpmGlobs, "package.json");
   } else if (npmGlobs) {
     dirs = expandGlobs(root, npmGlobs, "package.json");
   } else {
     const found = walkMarkers(root, ["project.json", "package.json"], true);
-    dirs = (found.get("project.json") ?? []).filter((d) => d !== ".");
+    const projects = (found.get("project.json") ?? []).filter((d) => d !== ".");
+    // Without nx.json a project.json is a leftover or another tool's file: it must not hide the other packages.
+    dirs = existsSync(join(root, "nx.json")) ? projects : [];
     if (dirs.length === 0) dirs = tsconfigReferenceDirs(root);
     if (dirs.length === 0)
       dirs = dropGitIgnored(root, found.get("package.json") ?? []).filter((d) => d !== ".");
+    dirs = [...dirs, ...projects];
   }
   const all = [...new Set([".", ...dirs])].sort();
   const records = all.map((d) => buildRecord(root, repo, d, config));

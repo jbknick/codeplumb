@@ -1,10 +1,11 @@
+import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { rebuildSimilarEdges } from "../dup/index.js";
-import { indexRepo } from "../indexer.js";
+import { indexRepo, pendingAdapterFiles } from "../indexer.js";
 import { resolvePaths } from "../paths/index.js";
 import { ftsSearch } from "../search/fts.js";
 import { openStore, type Store } from "../store/index.js";
@@ -18,8 +19,13 @@ interface MaterializedMultirepo {
   cleanup(): Promise<void>;
 }
 const helperPath = "../../test/helpers/fixture.js";
-const { materializeMultirepo } = (await import(/* @vite-ignore */ helperPath)) as {
+const { materializeMultirepo, materializeLinkingRepos } = (await import(/* @vite-ignore */ helperPath)) as {
   materializeMultirepo: () => Promise<MaterializedMultirepo>;
+  materializeLinkingRepos: () => Promise<{
+    root: string;
+    repos: { web: string; "users-api": string };
+    cleanup(): Promise<void>;
+  }>;
 };
 
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -170,5 +176,81 @@ describe("heal in a workspace", () => {
     } finally {
       store.close();
     }
+  });
+});
+
+describe("a working refresh across linking repos", () => {
+  async function linking() {
+    const lr = await materializeLinkingRepos();
+    cleanups.push(() => lr.cleanup());
+    const data = mkdtempSync(join(tmpdir(), "codeplumb-heal-link-"));
+    cleanups.push(() => rmSync(data, { recursive: true, force: true }));
+    const env = { HOME: join(data, "home"), CLAUDE_PLUGIN_DATA: data };
+    const web = resolvePaths(lr.repos.web, env);
+    const api = resolvePaths(lr.repos["users-api"], env);
+    await indexRepo(web, { layer: "main" });
+    const app = join(lr.repos["users-api"], "src/app.ts");
+    const original = readFileSync(app, "utf8");
+    const removeHandler = () =>
+      writeFileSync(app, original.replace('users.get("/users", (c) => c.json([]));\n', ""));
+    return { lr, web, api, removeHandler, restore: () => writeFileSync(app, original) };
+  }
+
+  function inWeb<T>(web: ReturnType<typeof resolvePaths>, fn: (store: Store) => T): T {
+    const store = openStore(web.dbPath, { repo: web.repo });
+    try {
+      return fn(store);
+    } finally {
+      store.close();
+    }
+  }
+
+  it("keeps a clean repo's removed cross-repo edge while a sibling is dirty", async () => {
+    const { web, api, removeHandler, restore } = await linking();
+    const target = "ep:users-api:.:GET /api/users";
+    const linked = () =>
+      inWeb(web, (s) => s.effectiveEdges({ kind: ["requests"] }).some((e) => e.dst === target));
+    const workingRows = () =>
+      inWeb(web, (s) => s.db.prepare("SELECT id FROM files WHERE layer = 'working' AND repo = 'web'").all());
+    expect(linked()).toBe(true);
+
+    removeHandler();
+    await indexRepo(api, { layer: "working", files: ["src/app.ts"] });
+    expect(linked()).toBe(false);
+    await refreshWorking(web);
+    expect(linked()).toBe(false);
+    await refreshWorking(web, { repo: "web" });
+    expect(linked()).toBe(false);
+
+    restore();
+    await refreshWorking(web);
+    expect(linked()).toBe(true);
+    expect(workingRows()).toEqual([]);
+  });
+
+  it("keeps a repo's pending new file when a sibling's run links it again", async () => {
+    const { lr, web, api, removeHandler } = await linking();
+    writeFileSync(
+      join(lr.repos.web, "src/waits.ts"),
+      'import { late } from "./late.js";\nexport const w = late();\n',
+    );
+    for (const args of [
+      ["add", "-A"],
+      ["commit", "-q", "-m", "waits"],
+    ])
+      execFileSync("git", args, { cwd: lr.repos.web, stdio: "ignore" });
+    await heal(web);
+    writeFileSync(join(lr.repos.web, "src/late.ts"), "export function late() {\n  return 1;\n}\n");
+    await indexRepo(web, { layer: "working", files: ["src/late.ts"], deferAdapters: true });
+
+    removeHandler();
+    await indexRepo(api, { layer: "working", files: ["src/app.ts"] });
+    expect(inWeb(web, (s) => pendingAdapterFiles(s, "web"))).toEqual(["src/late.ts"]);
+
+    await refreshWorking(web);
+    expect(inWeb(web, (s) => s.effectiveImporters(["file:web:src/late.ts"]))).toContain(
+      "file:web:src/waits.ts",
+    );
+    expect(inWeb(web, (s) => pendingAdapterFiles(s, "web"))).toEqual([]);
   });
 });

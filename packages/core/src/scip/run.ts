@@ -50,6 +50,8 @@ export interface PreciseRun {
   ms: number;
   /** How many shards of the language produced an index and how many failed (absent for `missing`). */
   shards?: { ok: number; failed: number };
+  /** Shards left out because their project cannot be built from this repo alone (absent when none). */
+  skipped?: number;
   /** Inferred edges of this language's files kept because the index did not resolve them (absent when none). */
   kept?: number;
 }
@@ -63,6 +65,10 @@ export interface Shard {
   env?: Record<string, string>;
   /** How many indexed files the shard covers, when the plan knows. */
   files?: number;
+  /** Why the shard's project cannot be built from this repo alone: it is not run, and is reported as left out. */
+  skip?: string;
+  /** The Cargo root the shard loads, relative to the repo root (Rust only), and the arguments to load it from elsewhere. */
+  cargo?: { dir: string; argsFor(dir: string): string[] };
 }
 
 export interface PlanContext {
@@ -145,7 +151,53 @@ export function existingScipFiles(dataDir: string, repo: string): string[] {
   }
 }
 
-type Outcome = { kind: "ok" } | { kind: "missing" } | { kind: "failed"; reason: string; tail?: Buffer };
+/** Beside the indexes of a language: the sha256 of each file they were made from (`ts.hashes.json`). */
+const hashesPath = (dir: string, lang: string): string => path.join(dir, `${lang}.hashes.json`);
+
+/**
+ * The content hashes of the files an index in the data directory was made from, by repo-relative path; undefined for an
+ * index that has none (an explicit `--scip` file, one written by an older version).
+ */
+export function scipHashesOf(indexFile: string): Map<string, string> | undefined {
+  const lang = path.basename(indexFile).split(".")[0] as string;
+  if (!(INDEXER_LANGS as readonly string[]).includes(lang)) return undefined;
+  try {
+    const raw = JSON.parse(fs.readFileSync(hashesPath(path.dirname(indexFile), lang), "utf8")) as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+    return new Map(Object.entries(raw).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Never throws: without the file, staleness falls back to modification times. */
+function writeHashes(dir: string, lang: string, files: readonly string[], opts: RunIndexersOptions): void {
+  const target = hashesPath(dir, lang);
+  try {
+    fs.rmSync(target, { force: true });
+    if (!opts.hashOf) return;
+    const out: Record<string, string> = {};
+    for (const f of files) {
+      const hash = opts.hashOf(f);
+      if (hash !== undefined) out[f] = hash;
+    }
+    fs.writeFileSync(target, JSON.stringify(out));
+  } catch {
+    // best effort
+  }
+}
+
+type Outcome =
+  | { kind: "ok" }
+  | { kind: "missing" }
+  | { kind: "skipped"; reason: string }
+  | { kind: "failed"; reason: string; tail?: Buffer };
+
+/** Cargo's refusal of a package that lies below a workspace which neither holds nor excludes it (a vendored crate). */
+const FOREIGN_WORKSPACE = /current package believes it's in a workspace when it's not/;
+/** Cargo's refusal of a manifest that takes a field from a workspace this repo does not have. */
+const NO_PARENT_WORKSPACE =
+  /error inheriting `[^`\n]*` from workspace root manifest|failed to find a workspace root/;
 
 /** How much of the end of an indexer's stderr (or, when that is empty, its stdout) is kept (spec section 11). */
 export const STDERR_TAIL_BYTES = 4096;
@@ -252,6 +304,8 @@ export interface RunIndexersOptions {
   /** Extra scip-go passes for other operating systems (`precise.goos`); default none. */
   goos?: readonly string[];
   env?: NodeJS.ProcessEnv;
+  /** The sha256 of a file as it was indexed, kept beside the indexes (`scipHashesOf`); undefined when not known. */
+  hashOf?: (path: string) => string | undefined;
   /** One line per problem, once per process (the caller prints it). */
   warn: (line: string) => void;
 }
@@ -274,6 +328,34 @@ async function pool<T>(tasks: (() => Promise<T>)[], limit: number): Promise<T[]>
   };
   await Promise.all(Array.from({ length: Math.min(Math.max(1, limit), tasks.length) }, worker));
   return results;
+}
+
+/**
+ * A failed Rust shard, run again where Cargo accepts it. Cargo looks for a workspace in the folders above a package, so
+ * a vendored crate that the repo's workspace does not list cannot be loaded in place; through a link in the data
+ * directory it has no workspace above it. The link stays there: the index names it as its project root, and reading
+ * the index resolves it back to the crate. A manifest that needs a workspace from elsewhere is left out instead.
+ */
+async function retryCargo(
+  shard: Shard,
+  outcome: Outcome,
+  dir: string,
+  root: string,
+  run: (args: string[]) => Promise<Outcome>,
+): Promise<Outcome> {
+  if (outcome.kind !== "failed" || shard.cargo === undefined) return outcome;
+  const tail = outcome.tail?.toString("utf8") ?? "";
+  if (NO_PARENT_WORKSPACE.test(tail))
+    return {
+      kind: "skipped",
+      reason: `${shard.cargo.dir}/Cargo.toml needs a Cargo workspace that is not in this repo`,
+    };
+  if (!FOREIGN_WORKSPACE.test(tail)) return outcome;
+  const link = path.join(dir, "links", shard.id);
+  fs.mkdirSync(path.dirname(link), { recursive: true });
+  fs.rmSync(link, { force: true });
+  fs.symlinkSync(path.join(fs.realpathSync(root), shard.cargo.dir), link, "junction");
+  return run(shard.cargo.argsFor(link));
 }
 
 /** Removes `<lang>.scip`, `<lang>.<id>.scip` and the matching logs of an earlier run. */
@@ -354,18 +436,26 @@ export async function runIndexers(
               ? // rust-analyzer runs cargo, which would create `target/` in the repo; keep it in our temporary folder.
                 { ...process.env, CARGO_TARGET_DIR: path.join(tmpDir, "cargo-target") }
               : { ...process.env };
+      const newLocks = new Set<string>();
       const runShards = async (list: Shard[]): Promise<ShardResult[]> =>
         pool(
           list.map((shard) => async (): Promise<ShardResult> => {
             const out = path.join(tmpDir, shard.id, `${lang}.scip`);
+            if (shard.skip !== undefined)
+              return { shard, out, outcome: { kind: "skipped", reason: shard.skip } };
             let outcome: Outcome;
             try {
               fs.mkdirSync(path.dirname(out), { recursive: true });
               fs.rmSync(out, { force: true });
-              outcome = await runOne(binary, shard.args, shard.cwd, timeoutMs, out, {
-                ...base,
-                ...shard.env,
-              });
+              const run = (args: string[]): Promise<Outcome> =>
+                runOne(binary, args, shard.cwd, timeoutMs, out, { ...base, ...shard.env });
+              // Cargo writes a missing lock file next to the manifest; the repo is read-only for the index.
+              const lock =
+                shard.cargo &&
+                path.join(opts.root, shard.cargo.dir === "." ? "" : shard.cargo.dir, "Cargo.lock");
+              const hadLock = lock === undefined || fs.existsSync(lock);
+              outcome = await retryCargo(shard, await run(shard.args), dir, opts.root, run);
+              if (lock !== undefined && !hadLock) newLocks.add(lock);
             } catch (err) {
               outcome = failed(err);
             }
@@ -374,6 +464,7 @@ export async function runIndexers(
           concurrency,
         );
       results = await runShards(shards);
+      for (const lock of newLocks) fs.rmSync(lock, { force: true });
       // If a single-shard TypeScript run runs out of memory on a mid-size/large repo, retry automatically in shards.
       const tsFiles = opts.files?.get(lang) ?? [];
       if (
@@ -441,29 +532,38 @@ export async function runIndexers(
           if (r.outcome.kind === "ok") renameFailed.add(r.shard.id);
         }
       }
+      if (oks.length > 0) writeHashes(dir, lang, opts.files?.get(lang) ?? [], opts);
       try {
         fs.rmSync(tmpDir, { recursive: true, force: true });
       } catch {
         // best effort
       }
-      const allMissing = results.every((r) => r.outcome.kind === "missing");
+      const ran = results.filter((r) => r.outcome.kind !== "skipped");
+      const allMissing = ran.length > 0 && ran.every((r) => r.outcome.kind === "missing");
       if (allMissing) {
         runs.push({ lang, status: "missing", ms: ms() });
         opts.warn(`codeplumb: ${spec.binary} not found; ${lang} keeps inferred edges`);
       } else {
-        const failedCount = results.length - oks.length + renameFailed.size;
-        const status = failedCount === 0 ? "ok" : oks.length > renameFailed.size ? "partial" : "failed";
+        const skipped = results.filter((r) => r.outcome.kind === "skipped").length;
+        const failedCount = results.length - oks.length - skipped + renameFailed.size;
+        const status =
+          failedCount === 0 && oks.length > 0 ? "ok" : oks.length > renameFailed.size ? "partial" : "failed";
         runs.push({
           lang,
           status,
           ms: ms(),
           shards: { ok: oks.length - renameFailed.size, failed: failedCount },
+          ...(skipped > 0 ? { skipped } : {}),
         });
         for (const r of results) {
           if (r.outcome.kind === "ok") continue;
           const what = several ? `${lang} shard ${r.shard.id}` : lang;
           if (r.outcome.kind === "missing") {
             opts.warn(`codeplumb: ${spec.binary} not found; ${what} keeps inferred edges`);
+            continue;
+          }
+          if (r.outcome.kind === "skipped") {
+            opts.warn(`codeplumb: ${what} left out (${r.outcome.reason}); it keeps inferred edges`);
             continue;
           }
           const hint =

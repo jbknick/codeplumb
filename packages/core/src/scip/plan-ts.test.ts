@@ -48,8 +48,9 @@ function ctx(root: string, files: string[], packages: string[]): PlanContext {
 const generated = (c: PlanContext, id: string) =>
   JSON.parse(readFileSync(join(c.tmpDir, id, "tsconfig.json"), "utf8")) as {
     compilerOptions: Record<string, unknown>;
-    include: string[];
-    exclude: string[];
+    include?: string[];
+    exclude?: string[];
+    files?: string[];
   };
 
 describe("planTypescript", () => {
@@ -374,7 +375,8 @@ describe("planTypescript", () => {
       noEmit: true,
       skipLibCheck: true,
     });
-    expect(g.include.sort()).toEqual([`${root}/packages/p3/**/*`, `${root}/scripts/x.js`, `${root}/top.ts`]);
+    expect(g.include).toEqual([`${root}/packages/p3/**/*`]);
+    expect(g.files?.sort()).toEqual([`${root}/scripts/x.js`, `${root}/top.ts`]);
     expect(shards.reduce((n, s) => n + (s.files ?? 0), 0)).toBe(list.length);
   });
 
@@ -396,13 +398,55 @@ describe("planTypescript", () => {
     expect(g.compilerOptions.paths).toEqual({ "@/*": [`${root}/packages/a/src/*`] });
   });
 
+  it("plans per package, however small the repo, when no root tsconfig exists and a package sets paths", () => {
+    const files = {
+      "server/tsconfig.json": JSON.stringify({ compilerOptions: { paths: { "src/*": ["./src/*"] } } }),
+      "server/src/x.ts": "",
+      "cli/tsconfig.json": "{}",
+      "cli/y.ts": "",
+    };
+    const list = ["server/src/x.ts", "cli/y.ts"];
+    const root = tree(files);
+    const c = ctx(root, list, ["server", "cli"]);
+    expect(planTypescript(c).map((s) => s.args)).toEqual([
+      ["index", join(root, "cli/tsconfig.json"), join(root, "server/tsconfig.json"), "--output", c.out("p1")],
+    ]);
+    // A root tsconfig.json keeps the one shard.
+    const rooted = tree({ ...files, "tsconfig.json": "{}" });
+    expect(planTypescript(ctx(rooted, list, ["server", "cli"])).map((s) => s.id)).toEqual(["main"]);
+  });
+
+  it("never puts packages that map one alias to different folders into the same generated shard", () => {
+    const app = JSON.stringify({
+      extends: "@acme/config/base",
+      compilerOptions: { paths: { "@/*": ["./src/*"] } },
+    });
+    const root = tree({
+      "a/tsconfig.json": app,
+      "a/src/x.ts": "",
+      "b/tsconfig.json": app,
+      "b/src/y.ts": "",
+      "c/z.ts": "",
+    });
+    const c = ctx(root, ["a/src/x.ts", "b/src/y.ts", "c/z.ts"], ["a", "b", "c"]);
+    expect(planTypescript(c).map((s) => [s.id, s.files])).toEqual([
+      ["g1", 1],
+      ["g2", 2],
+    ]);
+    expect(generated(c, "g1").compilerOptions.paths).toEqual({ "@/*": [`${root}/a/src/*`] });
+    expect(generated(c, "g2").compilerOptions.paths).toEqual({ "@/*": [`${root}/b/src/*`] });
+  });
+
   it("cuts a package over the limit into parts, each file once", () => {
     const list = ["a/1.ts", "a/2.ts", "a/3.ts", "a/4.ts", "a/5.ts"];
     const root = tree({});
     const c = ctx(root, list, ["a"]);
     const shards = planTypescript(c, 2);
     expect(shards.map((s) => s.files)).toEqual([2, 2, 1]);
-    const seen = shards.flatMap((s) => generated(c, s.id).include);
+    const configs = shards.map((s) => generated(c, s.id));
+    // Listed in `files`: TypeScript makes one regular expression of `include`, too large for thousands of paths.
+    expect(configs.every((g) => g.include === undefined)).toBe(true);
+    const seen = configs.flatMap((g) => g.files ?? []);
     expect(seen.sort()).toEqual(list.map((f) => `${root}/${f}`));
   });
 

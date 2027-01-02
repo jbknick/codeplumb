@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
   chmodSync,
   existsSync,
@@ -5,7 +6,9 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  realpathSync,
   rmSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import os, { tmpdir } from "node:os";
@@ -588,6 +591,59 @@ describe("precise mode by default", () => {
     });
   });
 
+  describe("a Cargo root that cannot be loaded in place", () => {
+    const run = async (body: (root: string) => string) => {
+      const o = { root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") };
+      for (const d of [".", "vendor/dep"]) {
+        mkdirSync(join(o.root, d, "src"), { recursive: true });
+        writeFileSync(join(o.root, d, "src/lib.rs"), "");
+      }
+      writeFileSync(join(o.root, "Cargo.toml"), '[workspace]\n[package]\nname = "a"\n');
+      writeFileSync(join(o.root, "vendor/dep/Cargo.toml"), '[package]\nname = "dep"\n');
+      const warn = vi.fn();
+      const r = await runIndexers({
+        ...o,
+        langs: new Set(["rust"]),
+        files: new Map([["rust", ["src/lib.rs", "vendor/dep/src/lib.rs"]]]),
+        env: { CODEPLUMB_SCIP_RUST: fake("rust-analyzer", body(o.root)) },
+        warn,
+      });
+      return { ...o, r, warn };
+    };
+
+    it("loads a vendored crate the workspace does not list through a link, and leaves no lock file", async () => {
+      const { root, dataDir, r, warn } = await run(
+        () =>
+          `case "$second" in\nvendor/dep) touch vendor/dep/Cargo.lock; echo "error: current package believes it's in a workspace when it's not:" >&2; exit 101;;\nesac\ncp "${scipFixture}" "$out"`,
+      );
+      expect(r.runs).toMatchObject([{ status: "ok", shards: { ok: 2, failed: 0 } }]);
+      expect(r.files).toHaveLength(2);
+      expect(warn).not.toHaveBeenCalled();
+      expect(realpathSync(join(dataDir, "scip/demo/links/vendor-dep"))).toBe(
+        realpathSync(join(root, "vendor/dep")),
+      );
+      expect(existsSync(join(root, "vendor/dep/Cargo.lock"))).toBe(false);
+    });
+
+    it("leaves out a manifest that needs a workspace the repo does not have", async () => {
+      const { r, warn } = await run(
+        () =>
+          `case "$second" in\nvendor/dep) echo 'error inheriting \`edition\` from workspace root manifest' >&2; exit 101;;\nesac\ncp "${scipFixture}" "$out"`,
+      );
+      expect(r.runs).toMatchObject([{ status: "ok", shards: { ok: 1, failed: 0 }, skipped: 1 }]);
+      expect(warn).toHaveBeenCalledExactlyOnceWith(
+        "codeplumb: rust shard vendor-dep left out (vendor/dep/Cargo.toml needs a Cargo workspace that is not in this repo); it keeps inferred edges",
+      );
+    });
+
+    it("still reports any other failure", async () => {
+      const { r } = await run(
+        () => `case "$second" in\nvendor/dep) echo boom >&2; exit 3;;\nesac\ncp "${scipFixture}" "$out"`,
+      );
+      expect(r.runs).toMatchObject([{ status: "partial", shards: { ok: 1, failed: 1 } }]);
+    });
+  });
+
   describe("rust-analyzer CARGO_TARGET_DIR", () => {
     const seen = async (): Promise<{ dir: string; dataDir: string }> => {
       const o = { root: tmp("codeplumb-root-"), repo: "demo", dataDir: tmp("codeplumb-out-") };
@@ -685,6 +741,31 @@ describe("precise mode by default", () => {
     const r = await indexRepo(paths, { layer: "main", ...(flag === false ? { precise: false } : {}) });
     expect(r.precise).toBeUndefined();
     expect(existsSync(t.marker)).toBe(false);
+  });
+
+  it("keeps the edges of files a branch switch touched but did not change, and drops those of a changed file", async () => {
+    const { fx, paths } = await setup();
+    vi.stubEnv("CODEPLUMB_SCIP_TS", fake("scip-typescript", `cp "${scipFixture}" "$out"`));
+    await indexRepo(paths, { layer: "main" });
+    const before = scipEdges(paths);
+    expect(before).toBeGreaterThan(0);
+
+    const later = new Date(Date.now() + 3_600_000);
+    const tracked = execFileSync("git", ["ls-files"], { cwd: fx.dir, encoding: "utf8" })
+      .split("\n")
+      .filter((f: string) => /\.tsx?$/.test(f));
+    for (const f of tracked) utimesSync(join(fx.dir, f), later, later);
+    const touched = await indexRepo(paths, { layer: "main", runIndexers: false });
+    expect(touched.scip?.stale).toBe(0);
+    expect(scipEdges(paths)).toBe(before);
+
+    // The same length and an old modification time: only the content tells.
+    const file = join(fx.dir, "apps/web/src/components/PostList.tsx");
+    writeFileSync(file, readFileSync(file, "utf8").replace("debounced", "debouncex"));
+    utimesSync(file, new Date(0), new Date(0));
+    const changed = await indexRepo(paths, { layer: "main", runIndexers: false });
+    expect(changed.scip?.stale).toBe(1);
+    expect(scipEdges(paths)).toBeLessThan(before);
   });
 
   it("runs nothing when an index is given explicitly", async () => {

@@ -20,7 +20,7 @@ import { DEFAULT_INDEXER_TIMEOUT_MS, STDERR_TAIL_BYTES, scipDirOf } from "./run.
 /** The binary looked up on `PATH`; `CODEPLUMB_SCIP_CLOJURE` names another one. */
 export const KONDO_BINARY = "clj-kondo";
 
-/** Output of clj-kondo that is kept: more than this fails the run (the language keeps inferred edges). */
+/** Output of one clj-kondo run that is kept: a run with more is done again in parts (`runKondo`). */
 export const KONDO_MAX_OUTPUT_BYTES = 256 * 1024 * 1024;
 
 /** Entries read per analysis list; the rest are dropped. */
@@ -307,7 +307,7 @@ export function kondoSourcePaths(root: string, dirs: readonly string[]): string[
 export type KondoOutcome =
   | { kind: "ok"; analysis: KondoAnalysis }
   | { kind: "missing" }
-  | { kind: "failed"; reason: string };
+  | { kind: "failed"; reason: string; tooLarge?: true };
 
 export interface RunKondoOptions {
   root: string;
@@ -323,8 +323,57 @@ export interface RunKondoOptions {
  * and parses stdout. `--cache false` keeps it from writing a `.clj-kondo/.cache` into the tree. clj-kondo exits 2 or
  * 3 when it finds lint problems and still writes the analysis, so exit 0, 2 and 3 with parsable output count; any other code or a signal is a failure. The run
  * has a timeout (killed with its process group) and a cap on stdout; never throws.
+ *
+ * A repo whose analysis passes the cap is analyzed in parts that share the timeout: half of the paths, then the other
+ * half, a single folder by what it holds. clj-kondo reads each file's own `ns` form for what a name refers to, so the
+ * parts add up to the whole. A single file over the cap fails the run.
  */
-export function runKondo(opts: RunKondoOptions): Promise<KondoOutcome> {
+export async function runKondo(opts: RunKondoOptions): Promise<KondoOutcome> {
+  const deadline = Date.now() + (opts.timeoutMs ?? DEFAULT_INDEXER_TIMEOUT_MS);
+  const run = async (paths: readonly string[]): Promise<KondoOutcome> => {
+    const r = await runKondoOnce({ ...opts, paths, timeoutMs: Math.max(1, deadline - Date.now()) });
+    if (r.kind !== "failed" || r.tooLarge !== true) return r;
+    const parts = halves(opts.root, paths);
+    if (!parts) return { kind: "failed", reason: r.reason };
+    const a = await run(parts[0]);
+    if (a.kind !== "ok") return a;
+    const b = await run(parts[1]);
+    if (b.kind !== "ok") return b;
+    return {
+      kind: "ok",
+      analysis: {
+        varDefinitions: a.analysis.varDefinitions.concat(b.analysis.varDefinitions),
+        varUsages: a.analysis.varUsages.concat(b.analysis.varUsages),
+        nsDefinitions: a.analysis.nsDefinitions.concat(b.analysis.nsDefinitions),
+        nsUsages: a.analysis.nsUsages.concat(b.analysis.nsUsages),
+      },
+    };
+  };
+  const r = await run(opts.paths);
+  return r.kind === "failed" ? { kind: "failed", reason: r.reason } : r;
+}
+
+/** `paths` in two parts that hold no file twice; a single folder is opened first. Undefined when it cannot be split. */
+function halves(root: string, paths: readonly string[]): [string[], string[]] | undefined {
+  let list = paths.filter((p) => !paths.some((q) => q !== p && p.startsWith(`${q}/`)));
+  while (list.length === 1) {
+    const dir = list[0] as string;
+    try {
+      list = fs
+        .readdirSync(path.join(root, dir), { withFileTypes: true })
+        .filter((e) => e.isDirectory() || (e.isFile() && /\.(clj|cljs|cljc|cljd|bb|edn)$/.test(e.name)))
+        .map((e) => `${dir}/${e.name}`)
+        .sort();
+    } catch {
+      return undefined; // a file, or a folder that is gone
+    }
+  }
+  if (list.length === 0) return undefined;
+  const mid = Math.ceil(list.length / 2);
+  return [list.slice(0, mid), list.slice(mid)];
+}
+
+function runKondoOnce(opts: RunKondoOptions): Promise<KondoOutcome> {
   const env = opts.env ?? process.env;
   const binary = env.CODEPLUMB_SCIP_CLOJURE || KONDO_BINARY;
   const timeoutMs = opts.timeoutMs ?? DEFAULT_INDEXER_TIMEOUT_MS;
@@ -375,7 +424,8 @@ export function runKondo(opts: RunKondoOptions): Promise<KondoOutcome> {
       if (settled) return;
       size += chunk.length;
       if (size > cap) {
-        fail(`output over ${cap} bytes`);
+        kill();
+        done({ kind: "failed", reason: `output over ${cap} bytes`, tooLarge: true });
         return;
       }
       chunks.push(chunk);
