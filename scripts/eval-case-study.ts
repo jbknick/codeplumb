@@ -19,7 +19,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { cpus, platform, totalmem } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import {
   type CaseRepo,
   caseReposSchema,
@@ -111,7 +111,13 @@ function cli(
     encoding: "utf8",
     input: opts.input ?? "",
     maxBuffer: 2 ** 31 - 1,
-    env: { ...process.env, CODEPLUMB_DATA_DIR: dataDir, CODEPLUMB_TELEMETRY: "0" },
+    // The Go indexer's build cache grows by gigabytes a repo: it lives with the run and is deleted after each repo.
+    env: {
+      ...process.env,
+      CODEPLUMB_DATA_DIR: dataDir,
+      CODEPLUMB_TELEMETRY: "0",
+      GOCACHE: join(dirname(dataDir), "..", "go-build"),
+    },
   });
   const ms = Math.round(performance.now() - started);
   const stderr = r.stderr ?? "";
@@ -410,6 +416,9 @@ function main(): number {
         // One repo must not end the run: it is reported as failed and the next one starts.
         res = { ...emptyResult(r), errors: [`run: ${firstLine((err as Error).message)}`] };
       }
+      // The index data and the Go build cache of a finished repo are not read again.
+      rmSync(join(outDir, "data", r.name), { recursive: true, force: true });
+      rmSync(join(outDir, "go-build"), { recursive: true, force: true });
       const scored = { ...res, scores: score(res) };
       summary.repos.push(scored);
       writeFileSync(join(outDir, `${r.name}.json`), `${JSON.stringify(scored, null, 2)}\n`);
