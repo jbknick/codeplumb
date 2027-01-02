@@ -468,14 +468,26 @@ async function refreshWorkingRepo(
       }
     }
     // Rows for files git no longer lists: the tree matches HEAD there again, unless the row only
-    // carries re-resolved edges for an unchanged file, which stays while anything else is changed.
+    // carries re-resolved edges for an unchanged file, which stays while anything else is changed,
+    // here or in another repo of the workspace (its edges can point there).
+    let siblingDirty: boolean | undefined;
+    const workspaceClean = (): boolean => {
+      if (dirty.size > 0) return false;
+      siblingDirty ??= paths.workspace.repos.some((r) => {
+        if (r.name === paths.repo) return false;
+        const p = pathsForRepo(paths, r.name);
+        const c = loadConfig(p);
+        return statusPaths(p.root, gitTimeoutMs).some((f) => isIndexable(f, c));
+      });
+      return !siblingDirty;
+    };
     for (const w of working.values()) {
       if (dirty.has(w.path)) continue;
       const m = main.get(w.id);
       const edgeOnly = !w.deleted && m !== undefined && m.deleted === 0 && m.content_hash === w.content_hash;
       if (edgeOnly) {
-        // Edges are re-resolved because some other file changed. With no change left in the tree, main's are right.
-        if (dirty.size === 0) store.clearWorking(w.id);
+        // Edges are re-resolved because some other file changed. With no change left in any tree, main's are right.
+        if (workspaceClean()) store.clearWorking(w.id);
         continue;
       }
       store.clearWorking(w.id);

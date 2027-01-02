@@ -162,6 +162,30 @@ describe("deferred adapters (edit hooks, spec section 14)", () => {
     }
   });
 
+  it("keeps a new file noted across a run that names no file, so its importers are still found", async () => {
+    const { root, paths } = await makeRepo(3);
+    writeFileSync(join(root, "src/a.ts"), `import { b } from "./b.js";\nexport const a = b();\n`);
+    execFileSync("git", ["add", "-A"], { cwd: root, stdio: "ignore" });
+    execFileSync("git", ["commit", "-q", "-m", "a"], { cwd: root, stdio: "ignore" });
+    await heal(paths);
+    writeFileSync(join(root, "src/b.ts"), "export function b() {\n  return 1;\n}\n");
+    await hookIndex(paths, "src/b.ts");
+    // What Stop runs after a `package.json` edit.
+    await indexRepo(paths, { layer: "working", files: [] });
+    expect(graph(paths).pending).toEqual(["src/b.ts"]);
+
+    await refreshWorking(paths);
+    const store = openStore(paths.dbPath, { repo: paths.repo });
+    try {
+      expect(store.effectiveImporters([`file:${paths.repo}:src/b.ts`])).toEqual([
+        `file:${paths.repo}:src/a.ts`,
+      ]);
+    } finally {
+      store.close();
+    }
+    expect(graph(paths).pending).toEqual([]);
+  });
+
   it("runs the adapters at once in a small repo", async () => {
     const { root, paths } = await makeRepo(3);
     writeFileSync(join(root, "src/posts.ts"), POSTS.replace("/:id", "/:postId"));

@@ -110,6 +110,27 @@ describe("sql-text", () => {
     }
   });
 
+  it("reads statement keywords written in mixed case", () => {
+    for (const [text, expected] of [
+      ["DELETE from users WHERE id = $1", ["write:users"]],
+      ["delete FROM users where id = 1", ["write:users"]],
+      ["Delete FROM ONLY users", ["write:users"]],
+      ["DELETE from users", ["write:users"]],
+      ["WITH x AS (select id from a) DELETE from users", ["write:users", "read:a"]],
+      ["with x as (select id from a) delete from users", ["write:users", "read:a"]],
+      ["INSERT into jobs (id) VALUES ($1)", ["write:jobs"]],
+      ["update jobs SET state = 'x'", ["write:jobs"]],
+      ["select a FROM jobs left JOIN queues q Join lanes l", ["read:jobs", "read:queues", "read:lanes"]],
+    ] as const) {
+      expect(looksLikeSql(text), text).toBe(true);
+      expect(refs(text), text).toEqual(expected);
+    }
+    for (const text of ["what to DELETE from here", "Nothing (yet) to delete FROM Ann"]) {
+      expect(looksLikeSql(text), text).toBe(false);
+      expect(refs(text), text).toEqual([]);
+    }
+  });
+
   it("reads no table from `IS DISTINCT FROM` or the FROM of a function's arguments", () => {
     expect(refs("SELECT a FROM t WHERE role IS NOT DISTINCT FROM other")).toEqual(["read:t"]);
     expect(refs("SELECT extract(epoch FROM created_at), trim(both 'x' FROM name) FROM t")).toEqual([

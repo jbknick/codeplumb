@@ -631,6 +631,14 @@ async function indexOneRepo(
   let newOnFastPath = false;
   /** Pending files with no main row: no run has looked for their importers in the whole repo yet. */
   const pendingNew = new Set<string>();
+  // Read for every working run, also one with no targets: it must not forget them when it writes the note back.
+  if (layer === "working") {
+    const pending = pendingAdapterFiles(store, repo);
+    if (pending.length > 0) {
+      const inMain = new Set(store.mainFiles().map((f) => f.path));
+      for (const p of pending) if (!inMain.has(p) && isIndexable(p, config)) pendingNew.add(p);
+    }
+  }
   if (
     layer === "working" &&
     opts.files !== undefined &&
@@ -644,11 +652,6 @@ async function indexOneRepo(
     existingFiles = new Map();
     for (const f of store.effectiveFiles()) {
       if (languageOfPath(f.path) !== undefined) existingFiles.set(f.id, f);
-    }
-    const pending = pendingAdapterFiles(store, repo);
-    if (pending.length > 0) {
-      const inMain = new Set(store.mainFiles().map((f) => f.path));
-      for (const p of pending) if (!inMain.has(p)) pendingNew.add(p);
     }
     const known = [...targets].every(
       (p) => existingFiles?.has(makeFileId(repo, p)) && (opts.deferAdapters === true || !pendingNew.has(p)),

@@ -23,6 +23,8 @@ const PH = "\\u0001\\d+\\u0002";
 const ID = `(?:"[^"]+"|\`[^\`]+\`|${PH}|[A-Za-z_][A-Za-z0-9_$]*)`;
 const REF = `${ID}(?:\\s*\\.\\s*${ID})*`;
 const FLAGS = "gi";
+/** A pattern for a word in any case, for a regex that has no `i` flag. */
+const anyCase = (word: string): string => word.replace(/[a-z]/g, (c) => `[${c.toUpperCase()}${c}]`);
 
 const createRx = () =>
   new RegExp(
@@ -36,17 +38,20 @@ const updateRx = () =>
  * "No emails to delete from ${name}" is a sentence, so `delete from` counts in upper case, where a statement can start
  * (the start of a line, or after `(` or `;`), or before a clause that only a statement has.
  */
-const deleteRx = () => [
-  new RegExp(`\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?(${REF})`, "g"),
-  new RegExp(
-    `(?<=(?:^|[(;])[^\\S\\n]*)(?!DELETE\\s+FROM\\b)[Dd]elete\\s+[Ff]rom\\s+(?:[Oo]nly\\s+)?(${REF})`,
-    "gm",
-  ),
-  new RegExp(
-    `(?<!(?:^|[(;])[^\\S\\n]*)\\b[Dd]elete\\s+[Ff]rom\\s+(?:[Oo]nly\\s+)?(${REF})(?=(?:\\s+(?:as\\s+)?[A-Za-z_]\\w*)?\\s+(?:where|using|returning)\\b|\\s*;)`,
-    "gm",
-  ),
-];
+const deleteRx = (text: string) => {
+  // After a `WITH` list, the `)` that closes it is also a place where the statement can start.
+  const start = cteRx().test(text) ? "(?:^|[();])" : "(?:^|[(;])";
+  // Any case but all upper case, which the first pattern takes.
+  const mixed = `(?!DELETE\\s+FROM\\b)${anyCase("delete")}\\s+${anyCase("from")}\\s+(?:${anyCase("only")}\\s+)?(${REF})`;
+  return [
+    new RegExp(`\\bDELETE\\s+FROM\\s+(?:ONLY\\s+)?(${REF})`, "g"),
+    new RegExp(`(?<=${start}[^\\S\\n]*)${mixed}`, "gm"),
+    new RegExp(
+      `(?<!${start}[^\\S\\n]*)\\b${mixed}(?=(?:\\s+(?:as\\s+)?[A-Za-z_]\\w*)?\\s+(?:where|using|returning)\\b|\\s*;)`,
+      "gm",
+    ),
+  ];
+};
 /**
  * `truncate` is also an English verb and a common CSS class (`"truncate font-medium"`), so the bare form without
  * `TABLE` counts only in upper case, or when what follows the table ends or continues a statement.
@@ -95,7 +100,7 @@ export function looksLikeSql(text: string): boolean {
   const bare = mapBlockComments(text, () => "").replace(/--[^\n]*/g, "");
   if (SQL_SHAPE.test(bare) || /\bTRUNCATE\b/.test(bare)) return true;
   if (/\btruncate\b/.test(bare) && truncateRx().some((rx) => rx.test(bare))) return true;
-  return /\bdelete\s+from\b/i.test(bare) && deleteRx().some((rx) => rx.test(bare));
+  return /\bdelete\s+from\b/i.test(bare) && deleteRx(bare).some((rx) => rx.test(bare));
 }
 
 const lineOfIndex = (t: string, off: number): number => {
@@ -118,7 +123,7 @@ export function scanSql(input: string): SqlRef[] {
     out.push({ kind, ref, offset });
   };
   for (const m of text.matchAll(createRx())) add("create", m[1] as string, m.index ?? 0);
-  for (const rx of [insertRx(), updateRx(), ...deleteRx(), ...truncateRx()])
+  for (const rx of [insertRx(), updateRx(), ...deleteRx(text), ...truncateRx()])
     for (const m of text.matchAll(rx)) add("write", m[1] as string, m.index ?? 0);
   for (const m of text.matchAll(fromRx())) {
     const idx = m.index ?? 0;
